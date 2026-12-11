@@ -61,6 +61,10 @@ var defaultTitleKeys = map[string]string{
 	"Seasonal Picks":               "home.section.seasonalPicks",
 	titleRandomPicks:               "home.section.randomPicks",
 	"Next in Your Series":          "home.section.nextInYourSeries",
+	"Movies You Requested":         "home.section.moviesYouRequested",
+	"Shows You Requested":          "home.section.showsYouRequested",
+	"Recently Requested Movies":    "home.section.recentlyRequestedMovies",
+	"Recently Requested Shows":     "home.section.recentlyRequestedShows",
 }
 
 // withDefaultTitleKeys keys every section whose title is a default row

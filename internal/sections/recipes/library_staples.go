@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/Silo-Server/silo-server/internal/catalog"
 )
 
 // libStapleParams is the (empty) param shape for parameter-free library staples.
@@ -24,6 +26,28 @@ type libStaple struct {
 func (l *libStaple) Type() string   { return l.typ }
 func (l *libStaple) NewParams() any { return &libStapleParams{} }
 func (l *libStaple) Validate(raw json.RawMessage) error {
+	if l.typ == "requested_by_you" || l.typ == "recently_requested" {
+		// The request rows honor an optional media_scope: "movie" or
+		// "series" only. Validate the scope the fetcher applies, read with
+		// the same parser it uses, so a legacy filter_type that overrides
+		// media_scope is judged by the scope that will actually run, and a
+		// flat library filter still keeps media_scope in that reading.
+		var params struct {
+			MediaScope string `json:"media_scope"`
+			FilterType string `json:"filter_type"`
+		}
+		if len(raw) > 0 {
+			if err := decodeParams(l.typ, raw, &params); err != nil {
+				return err
+			}
+		}
+		switch catalog.ParseRequestedSectionScope(raw) {
+		case "", "movie", "series":
+			return nil
+		default:
+			return fmt.Errorf("media_scope must be 'movie' or 'series'")
+		}
+	}
 	if l.typ != "continue_watching" {
 		return nil // any JSON is acceptable; missing fields ignored
 	}
@@ -104,6 +128,64 @@ func init() {
 	Register(&libStaple{typ: "watchlist", displayName: "Watchlist", icon: "🔖", descShort: "Items you've saved to watch.", cacheTTL: time.Minute})
 	Register(&libStaple{typ: "favorites", displayName: "Favorites", icon: "⭐", descShort: "Your favorites.", cacheTTL: time.Minute})
 	Register(&libStaple{typ: "random", displayName: "Surprise Me", icon: "🎲", descShort: "A random selection from your library.", cacheTTL: 5 * time.Minute})
-	Register(&libStaple{typ: "requested_by_you", displayName: "Your Requests", icon: "📬", descShort: "Titles you requested that are now in the library.", cacheTTL: time.Minute})
-	Register(&libStaple{typ: "recently_requested", displayName: "Recently Requested", icon: "📥", descShort: "Titles anyone requested that are now in the library.", cacheTTL: time.Minute})
+	Register(&libStaple{
+		typ:         "requested_by_you",
+		displayName: "Your Requests",
+		icon:        "📬",
+		descShort:   "Titles you requested that are now in the library.",
+		cacheTTL:    time.Minute,
+		presets: []GalleryPreset{
+			{
+				Key:              "requested_by_you_default",
+				DisplayName:      "Your Requests",
+				Icon:             "📬",
+				DescriptionShort: "Titles you requested that are now in the library.",
+				DefaultParams:    json.RawMessage(`{}`),
+			},
+			{
+				Key:              "requested_by_you_movies",
+				DisplayName:      "Movies You Requested",
+				Icon:             "📬",
+				DescriptionShort: "Movies you requested that are now in the library.",
+				DefaultParams:    json.RawMessage(`{"media_scope":"movie"}`),
+			},
+			{
+				Key:              "requested_by_you_series",
+				DisplayName:      "Shows You Requested",
+				Icon:             "📬",
+				DescriptionShort: "TV shows you requested that are now in the library.",
+				DefaultParams:    json.RawMessage(`{"media_scope":"series"}`),
+			},
+		},
+	})
+	Register(&libStaple{
+		typ:         "recently_requested",
+		displayName: "Recently Requested",
+		icon:        "📥",
+		descShort:   "Titles anyone requested that are now in the library.",
+		cacheTTL:    time.Minute,
+		presets: []GalleryPreset{
+			{
+				Key:              "recently_requested_default",
+				DisplayName:      "Recently Requested",
+				Icon:             "📥",
+				DescriptionShort: "Titles anyone requested that are now in the library.",
+				DefaultParams:    json.RawMessage(`{}`),
+			},
+			{
+				Key:              "recently_requested_movies",
+				DisplayName:      "Recently Requested Movies",
+				Icon:             "📥",
+				DescriptionShort: "Movies anyone requested that are now in the library.",
+				DefaultParams:    json.RawMessage(`{"media_scope":"movie"}`),
+			},
+			{
+				Key:              "recently_requested_series",
+				DisplayName:      "Recently Requested Shows",
+				Icon:             "📥",
+				DescriptionShort: "TV shows anyone requested that are now in the library.",
+				DefaultParams:    json.RawMessage(`{"media_scope":"series"}`),
+			},
+		},
+	})
 }

@@ -1205,6 +1205,18 @@
       "value": "⟦Ŕéçéñţļý Ŕéǫûéšţéđ~~~~~~~~⟧"
     }
   ],
+  "home.recipe.recentlyRequestedMovies.description": [
+    {
+      "type": 0,
+      "value": "⟦Ṁöṽîéš åñýöñé ŕéǫûéšţéđ ţĥåţ åŕé ñöŵ îñ ţĥé ļîƀŕåŕý.~~~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
+  "home.recipe.recentlyRequestedSeries.description": [
+    {
+      "type": 0,
+      "value": "⟦ŢṼ šĥöŵš åñýöñé ŕéǫûéšţéđ ţĥåţ åŕé ñöŵ îñ ţĥé ļîƀŕåŕý.~~~~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
   "home.recipe.requestedByYouDefault.description": [
     {
       "type": 0,
@@ -1215,6 +1227,18 @@
     {
       "type": 0,
       "value": "⟦Ýöûŕ Ŕéǫûéšţš~~~~~~⟧"
+    }
+  ],
+  "home.recipe.requestedByYouMovies.description": [
+    {
+      "type": 0,
+      "value": "⟦Ṁöṽîéš ýöû ŕéǫûéšţéđ ţĥåţ åŕé ñöŵ îñ ţĥé ļîƀŕåŕý.~~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
+  "home.recipe.requestedByYouSeries.description": [
+    {
+      "type": 0,
+      "value": "⟦ŢṼ šĥöŵš ýöû ŕéǫûéšţéđ ţĥåţ åŕé ñöŵ îñ ţĥé ļîƀŕåŕý.~~~~~~~~~~~~~~~~~~~~~⟧"
     }
   ],
   "home.recipe.returningShowsDefault.description": [
@@ -1473,6 +1497,12 @@
       "value": "⟦Ĥîĝĥļý Ŕåţéđ îñ Ýöûŕ Ļîƀŕåŕý~~~~~~~~~~~~⟧"
     }
   ],
+  "home.section.moviesYouRequested": [
+    {
+      "type": 0,
+      "value": "⟦Ṁöṽîéš Ýöû Ŕéǫûéšţéđ~~~~~~~~⟧"
+    }
+  ],
   "home.section.nextInYourSeries": [
     {
       "type": 0,
@@ -1621,6 +1651,18 @@
     {
       "type": 0,
       "value": "⟦Ŕéçéñţļý Ŕéļéåšéđ Ṁöṽîéš~~~~~~~~~~⟧"
+    }
+  ],
+  "home.section.recentlyRequestedMovies": [
+    {
+      "type": 0,
+      "value": "⟦Ŕéçéñţļý Ŕéǫûéšţéđ Ṁöṽîéš~~~~~~~~~~⟧"
+    }
+  ],
+  "home.section.recentlyRequestedShows": [
+    {
+      "type": 0,
+      "value": "⟦Ŕéçéñţļý Ŕéǫûéšţéđ Šĥöŵš~~~~~~~~~~⟧"
     }
   ],
   "home.section.recommendedForYou": [
@@ -1843,6 +1885,12 @@
     {
       "type": 0,
       "value": "⟦Šéåšöñåļ Þîçķš~~~~~~⟧"
+    }
+  ],
+  "home.section.showsYouRequested": [
+    {
+      "type": 0,
+      "value": "⟦Šĥöŵš Ýöû Ŕéǫûéšţéđ~~~~~~~~⟧"
     }
   ],
   "home.section.topGenre": [
@@ -83430,6 +83478,18 @@
       "value": "⟦ŕéǫûéšţš~~~~⟧"
     }
   ],
+  "web.admin.settings.requests.general.showRequesters": [
+    {
+      "type": 0,
+      "value": "⟦Šĥöŵ ŵĥö ŕéǫûéšţéđ éåçĥ ţîţļé~~~~~~~~~~~~⟧"
+    }
+  ],
+  "web.admin.settings.requests.general.showRequestersDescription": [
+    {
+      "type": 0,
+      "value": "⟦Éṽéŕýöñé ŵĥö çåñ öþéñ å ţîţļé šééš ţĥé þŕöƒîļé ñåɱéš öƒ ţĥé þéöþļé ŵĥö ŕéǫûéšţéđ öŕ ƒöļļöŵéđ îţ. Ŵĥéñ öƒƒ, þéöþļé šéé öñļý ţĥéîŕ öŵñ ŕéǫûéšţš, åñđ åđɱîñš šéé éṽéŕýöñé'š.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
   "web.admin.settings.requests.general.watchlist": [
     {
       "type": 0,
@@ -134592,6 +134652,18 @@
       "value": "⟦Ŵĥåţ ýöû ŕéǫûéšţéđ ţĥåţ îš ñöŵ îñ ţĥé ļîƀŕåŕý~~~~~~~~~~~~~~~~~~⟧"
     }
   ],
+  "web.home.rows.describe.ownRequestedMovies": [
+    {
+      "type": 0,
+      "value": "⟦Ṁöṽîéš ýöû ŕéǫûéšţéđ ţĥåţ åŕé ñöŵ îñ ţĥé ļîƀŕåŕý~~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
+  "web.home.rows.describe.ownRequestedShows": [
+    {
+      "type": 0,
+      "value": "⟦ŢṼ šĥöŵš ýöû ŕéǫûéšţéđ ţĥåţ åŕé ñöŵ îñ ţĥé ļîƀŕåŕý~~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
   "web.home.rows.describe.ownReturningShows": [
     {
       "type": 0,
@@ -134768,6 +134840,18 @@
       "value": "⟦Éṽéŕýöñé'š ŕéǫûéšţš, ñöŵ îñ ţĥé ļîƀŕåŕý~~~~~~~~~~~~~~~~⟧"
     }
   ],
+  "web.home.rows.describe.recentlyRequestedMovies": [
+    {
+      "type": 0,
+      "value": "⟦Éṽéŕýöñé'š ŕéǫûéšţéđ ɱöṽîéš, ñöŵ îñ ţĥé ļîƀŕåŕý~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
+  "web.home.rows.describe.recentlyRequestedShows": [
+    {
+      "type": 0,
+      "value": "⟦Éṽéŕýöñé'š ŕéǫûéšţéđ šĥöŵš, ñöŵ îñ ţĥé ļîƀŕåŕý~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
   "web.home.rows.describe.recommended": [
     {
       "type": 0,
@@ -134792,6 +134876,18 @@
     {
       "type": 0,
       "value": "⟦Éåçĥ ṽîéŵéŕ'š ŕéǫûéšţš, ñöŵ îñ ţĥé ļîƀŕåŕý~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
+  "web.home.rows.describe.requestedMovies": [
+    {
+      "type": 0,
+      "value": "⟦Éåçĥ ṽîéŵéŕ'š ŕéǫûéšţéđ ɱöṽîéš, ñöŵ îñ ţĥé ļîƀŕåŕý~~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
+  "web.home.rows.describe.requestedShows": [
+    {
+      "type": 0,
+      "value": "⟦Éåçĥ ṽîéŵéŕ'š ŕéǫûéšţéđ šĥöŵš, ñöŵ îñ ţĥé ļîƀŕåŕý~~~~~~~~~~~~~~~~~~~~⟧"
     }
   ],
   "web.home.rows.describe.returningShows": [
@@ -138204,6 +138300,12 @@
     {
       "type": 0,
       "value": "⟦ţĥé ķîñđ~~~~⟧"
+    }
+  ],
+  "web.home.rows.variants.follows.mediaType": [
+    {
+      "type": 0,
+      "value": "⟦ţĥé ɱéđîå ţýþé~~~~~~⟧"
     }
   ],
   "web.home.rows.variants.follows.mood": [
@@ -143169,6 +143271,86 @@
     {
       "type": 0,
       "value": "⟦Ǫûîçķ Ŕéƒŕéšĥ~~~~~~⟧"
+    }
+  ],
+  "web.item.requesters.followed": [
+    {
+      "type": 0,
+      "value": "⟦"
+    },
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": " ƒöļļöŵéđ ţĥîš ŕéǫûéšţ~~~~~~~~~⟧"
+    }
+  ],
+  "web.item.requesters.label": [
+    {
+      "type": 0,
+      "value": "⟦Ŕéǫûéšţéđ ƀý~~~~~⟧"
+    }
+  ],
+  "web.item.requesters.more": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "⟦+"
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " ɱöŕé~~~⟧"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "⟦+"
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " ɱöŕé~~~⟧"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "web.item.requesters.requested": [
+    {
+      "type": 0,
+      "value": "⟦"
+    },
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": " ŕéǫûéšţéđ ţĥîš~~~~~~⟧"
+    }
+  ],
+  "web.item.requesters.you": [
+    {
+      "type": 0,
+      "value": "⟦Ýöû~~⟧"
     }
   ],
   "web.item.split.allSelected": [

@@ -357,6 +357,7 @@ func ReadsQueryDefinition(t SectionType) bool {
 	case SectionGenre, SectionCustomFilter, SectionRandom,
 		SectionRecentlyAdded, SectionRecentlyReleased,
 		SectionContinueWatching, SectionNextUp, SectionNextInSeries,
+		SectionRequestedByYou, SectionRecentlyRequested,
 		SectionWatchlist, SectionFavorites:
 		return true
 	default:

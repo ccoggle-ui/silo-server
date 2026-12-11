@@ -3,6 +3,8 @@ package requests
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 )
 
 // requestedRowWindow is how many requests a Home request row reads: the
@@ -27,15 +29,23 @@ func (s *Service) RequestsEnabled(ctx context.Context) (bool, error) {
 // titles that are available, newest request first and each title once.
 // With a userID and a profileID it reads the requests that profile made on
 // that account; with neither, every account's. One without the other lists
-// nothing, since a profile ID is unique only within its account. Available
+// nothing, since a profile ID is unique only within its account. A mediaType
+// of "movie" or "series" reads only that type's requests, so the window
+// below is spent on the type the row shows; "" reads both. Available
 // means what the request pages show (Request.State), so a season request
 // counts once its seasons are in. It reads only the newest
 // requestedRowWindow candidates and nothing while requests are off. It never
 // writes: a presence match by TVDB or IMDb ID leaves the TMDB ID backfill to
 // the request pages and the reconcile pass.
-func (s *Service) AvailableRequestedContentIDs(ctx context.Context, userID int, profileID string) ([]string, error) {
+func (s *Service) AvailableRequestedContentIDs(ctx context.Context, userID int, profileID string, mediaType string) ([]string, error) {
 	if (userID > 0) != (profileID != "") {
 		return nil, nil
+	}
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	switch mediaType {
+	case "", string(MediaTypeMovie), string(MediaTypeSeries):
+	default:
+		return nil, fmt.Errorf("requests: media_type must be 'movie' or 'series'")
 	}
 	enabled, err := s.RequestsEnabled(ctx)
 	if err != nil || !enabled {
@@ -43,6 +53,7 @@ func (s *Service) AvailableRequestedContentIDs(ctx context.Context, userID int, 
 	}
 	filter := ListFilter{
 		Outcome:              OutcomeActive,
+		MediaType:            MediaType(mediaType),
 		RequestedByUserID:    userID,
 		RequestedByProfileID: profileID,
 		AvailableCandidates:  true,

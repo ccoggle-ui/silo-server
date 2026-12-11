@@ -64,7 +64,7 @@ func newRequestRowsDB(t *testing.T) (pool *pgxpool.Pool, prefix string, account,
 // behind a backlog of newer pending requests and on a second page. A title matched by its TVDB ID
 // is listed without the Home read writing the TMDB ID the request pages would
 // backfill. An account without a profile, or a profile without an account,
-// lists nothing.
+// lists nothing. A media scope keeps each row to movies or to series.
 func TestAvailableRequestedContentIDsDatabase(t *testing.T) {
 	pool, prefix, account, other, library := newRequestRowsDB(t)
 	ctx := t.Context()
@@ -132,7 +132,7 @@ func TestAvailableRequestedContentIDsDatabase(t *testing.T) {
 	svc := NewService(requestsOnStore{NewRepository(pool, nil)}, nil,
 		NewCatalogPresence(catalog.NewItemRepository(pool), catalog.NewProviderIDRepository(pool)))
 
-	got, err := svc.AvailableRequestedContentIDs(ctx, account, "p1")
+	got, err := svc.AvailableRequestedContentIDs(ctx, account, "p1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestAvailableRequestedContentIDsDatabase(t *testing.T) {
 		t.Fatalf("profile's titles = %v, want %v", got, want)
 	}
 
-	everyone, err := svc.AvailableRequestedContentIDs(ctx, 0, "")
+	everyone, err := svc.AvailableRequestedContentIDs(ctx, 0, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,9 +156,55 @@ func TestAvailableRequestedContentIDsDatabase(t *testing.T) {
 		userID  int
 		profile string
 	}{{account, ""}, {0, "p1"}} {
-		if ids, err := svc.AvailableRequestedContentIDs(ctx, half.userID, half.profile); err != nil || len(ids) != 0 {
+		if ids, err := svc.AvailableRequestedContentIDs(ctx, half.userID, half.profile, ""); err != nil || len(ids) != 0 {
 			t.Errorf("account %d profile %q = %v, %v; want nothing", half.userID, half.profile, ids, err)
 		}
+	}
+
+	// A media scope keeps the row to that type: the profile's movie row
+	// leaves the series out, its series row leaves the movies out, and
+	// every account's row scopes the same way. No scope (asserted above)
+	// still lists both types.
+	movies, err := svc.AvailableRequestedContentIDs(ctx, account, "p1", "movie")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{repeated, mine}; !slices.Equal(movies, want) {
+		t.Fatalf("profile's movie titles = %v, want %v", movies, want)
+	}
+	shows, err := svc.AvailableRequestedContentIDs(ctx, account, "p1", "series")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{byTVDB}; !slices.Equal(shows, want) {
+		t.Fatalf("profile's series titles = %v, want %v", shows, want)
+	}
+	everyoneMovies, err := svc.AvailableRequestedContentIDs(ctx, 0, "", "movie")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{repeated, mine, sibling, others} {
+		if !slices.Contains(everyoneMovies, id) {
+			t.Errorf("every account's movie titles %v leave out %s", everyoneMovies, id)
+		}
+	}
+	if slices.Contains(everyoneMovies, byTVDB) {
+		t.Errorf("every account's movie titles hold the series %s", byTVDB)
+	}
+	everyoneShows, err := svc.AvailableRequestedContentIDs(ctx, 0, "", "series")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(everyoneShows, byTVDB) {
+		t.Errorf("every account's series titles %v leave out %s", everyoneShows, byTVDB)
+	}
+	for _, id := range []string{repeated, mine, sibling, others} {
+		if slices.Contains(everyoneShows, id) {
+			t.Errorf("every account's series titles hold the movie %s", id)
+		}
+	}
+	if _, err := svc.AvailableRequestedContentIDs(ctx, account, "p1", "audiobook"); err == nil {
+		t.Error("an audiobook media scope was accepted, want an error")
 	}
 
 	var tmdb string

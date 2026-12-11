@@ -267,6 +267,10 @@ function profileSentence(row: HomeRow): MessageKey | undefined {
     if (row.config.continue_type === "listening") return "web.home.rows.describe.ownCwListening";
     if (row.config.continue_type === "reading") return "web.home.rows.describe.ownCwReading";
   }
+  if (row.sectionType === "requested_by_you") {
+    if (scopeOf(row.config) === "movie") return "web.home.rows.describe.ownRequestedMovies";
+    if (scopeOf(row.config) === "series") return "web.home.rows.describe.ownRequestedShows";
+  }
   return PROFILE_SENTENCES[row.sectionType];
 }
 
@@ -323,6 +327,20 @@ export function describeRow(row: HomeRow, context: DescribeContext): Description
 function describeKind(row: HomeRow, context: DescribeContext): DescriptionPart[] {
   const { config } = row;
   const onHome = context.pageKind === "home";
+  if (row.sectionType === "requested_by_you" || row.sectionType === "recently_requested") {
+    const scope = scopeOf(config);
+    if (scope === "movie" || scope === "series") {
+      const key =
+        row.sectionType === "recently_requested"
+          ? scope === "movie"
+            ? "web.home.rows.describe.recentlyRequestedMovies"
+            : "web.home.rows.describe.recentlyRequestedShows"
+          : scope === "movie"
+            ? "web.home.rows.describe.requestedMovies"
+            : "web.home.rows.describe.requestedShows";
+      return [t(key)];
+    }
+  }
   const fixed = ADMIN_SENTENCES[row.sectionType] ?? FIXED_SENTENCES[row.sectionType];
   if (fixed) return [t(fixed)];
   switch (row.sectionType) {

@@ -1205,6 +1205,18 @@
       "value": "\u200F\u202ERecently Requested\u202C"
     }
   ],
+  "home.recipe.recentlyRequestedMovies.description": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EMovies anyone requested that are now in the library.\u202C"
+    }
+  ],
+  "home.recipe.recentlyRequestedSeries.description": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ETV shows anyone requested that are now in the library.\u202C"
+    }
+  ],
   "home.recipe.requestedByYouDefault.description": [
     {
       "type": 0,
@@ -1215,6 +1227,18 @@
     {
       "type": 0,
       "value": "\u200F\u202EYour Requests\u202C"
+    }
+  ],
+  "home.recipe.requestedByYouMovies.description": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EMovies you requested that are now in the library.\u202C"
+    }
+  ],
+  "home.recipe.requestedByYouSeries.description": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ETV shows you requested that are now in the library.\u202C"
     }
   ],
   "home.recipe.returningShowsDefault.description": [
@@ -1465,6 +1489,12 @@
       "value": "\u200F\u202EHighly Rated in Your Library\u202C"
     }
   ],
+  "home.section.moviesYouRequested": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EMovies You Requested\u202C"
+    }
+  ],
   "home.section.nextInYourSeries": [
     {
       "type": 0,
@@ -1601,6 +1631,18 @@
     {
       "type": 0,
       "value": "\u200F\u202ERecently Released Movies\u202C"
+    }
+  ],
+  "home.section.recentlyRequestedMovies": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERecently Requested Movies\u202C"
+    }
+  ],
+  "home.section.recentlyRequestedShows": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERecently Requested Shows\u202C"
     }
   ],
   "home.section.recommendedForYou": [
@@ -1823,6 +1865,12 @@
     {
       "type": 0,
       "value": "\u200F\u202ESeasonal Picks\u202C"
+    }
+  ],
+  "home.section.showsYouRequested": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EShows You Requested\u202C"
     }
   ],
   "home.section.topGenre": [
@@ -80814,6 +80862,18 @@
       "value": "\u200F\u202Erequests\u202C"
     }
   ],
+  "web.admin.settings.requests.general.showRequesters": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EShow who requested each title\u202C"
+    }
+  ],
+  "web.admin.settings.requests.general.showRequestersDescription": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEveryone who can open a title sees the profile names of the people who requested or followed it. When off, people see only their own requests, and admins see everyone's.\u202C"
+    }
+  ],
   "web.admin.settings.requests.general.watchlist": [
     {
       "type": 0,
@@ -130076,6 +130136,18 @@
       "value": "\u200F\u202EWhat you requested that is now in the library\u202C"
     }
   ],
+  "web.home.rows.describe.ownRequestedMovies": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EMovies you requested that are now in the library\u202C"
+    }
+  ],
+  "web.home.rows.describe.ownRequestedShows": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ETV shows you requested that are now in the library\u202C"
+    }
+  ],
   "web.home.rows.describe.ownReturningShows": [
     {
       "type": 0,
@@ -130244,6 +130316,18 @@
       "value": "\u200F\u202EEveryone's requests, now in the library\u202C"
     }
   ],
+  "web.home.rows.describe.recentlyRequestedMovies": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEveryone's requested movies, now in the library\u202C"
+    }
+  ],
+  "web.home.rows.describe.recentlyRequestedShows": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEveryone's requested shows, now in the library\u202C"
+    }
+  ],
   "web.home.rows.describe.recommended": [
     {
       "type": 0,
@@ -130264,6 +130348,18 @@
     {
       "type": 0,
       "value": "\u200F\u202EEach viewer's requests, now in the library\u202C"
+    }
+  ],
+  "web.home.rows.describe.requestedMovies": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEach viewer's requested movies, now in the library\u202C"
+    }
+  ],
+  "web.home.rows.describe.requestedShows": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEach viewer's requested shows, now in the library\u202C"
     }
   ],
   "web.home.rows.describe.returningShows": [
@@ -133540,6 +133636,12 @@
     {
       "type": 0,
       "value": "\u200F\u202Ethe kind\u202C"
+    }
+  ],
+  "web.home.rows.variants.follows.mediaType": [
+    {
+      "type": 0,
+      "value": "\u200F\u202Ethe media type\u202C"
     }
   ],
   "web.home.rows.variants.follows.mood": [
@@ -138269,6 +138371,86 @@
     {
       "type": 0,
       "value": "\u200F\u202EQuick Refresh\u202C"
+    }
+  ],
+  "web.item.requesters.followed": [
+    {
+      "type": 0,
+      "value": "\u200F"
+    },
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": "\u202E followed this request\u202C"
+    }
+  ],
+  "web.item.requesters.label": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERequested by\u202C"
+    }
+  ],
+  "web.item.requesters.more": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "\u200F\u202E+\u202C"
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": "\u202E more\u202C"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "\u200F\u202E+\u202C"
+            },
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": "\u202E more\u202C"
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "web.item.requesters.requested": [
+    {
+      "type": 0,
+      "value": "\u200F"
+    },
+    {
+      "type": 1,
+      "value": "name"
+    },
+    {
+      "type": 0,
+      "value": "\u202E requested this\u202C"
+    }
+  ],
+  "web.item.requesters.you": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EYou\u202C"
     }
   ],
   "web.item.split.allSelected": [

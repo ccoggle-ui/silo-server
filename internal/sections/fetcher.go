@@ -1491,7 +1491,7 @@ func (f *Fetcher) fetchCollection(ctx context.Context, s ResolvedSection, librar
 	// Filter before limiting, as the sorted and live branches do: limiting
 	// first let the access filter empty the row when the first members sit
 	// in libraries the viewer can't open.
-	items, err := f.fetchItemsInListOrder(ctx, contentIDs, s.ItemLimit, libraryID, libraryIDs, filter)
+	items, err := f.fetchItemsInListOrder(ctx, contentIDs, s.ItemLimit, libraryID, libraryIDs, SectionConfigFilters{}, filter)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1695,18 +1695,34 @@ func watchlistPromotionAllowed(ctx context.Context) bool {
 
 // RequestedTitlesReader lists the library content IDs of requested titles
 // that are available, newest request first: the ones profileID made on
-// account userID, or every account's when both are empty.
+// account userID, or every account's when both are empty. A mediaType of
+// "movie" or "series" lists only that type; "" lists both.
 type RequestedTitlesReader interface {
-	AvailableRequestedContentIDs(ctx context.Context, userID int, profileID string) ([]string, error)
+	AvailableRequestedContentIDs(ctx context.Context, userID int, profileID string, mediaType string) ([]string, error)
 }
 
 // fetchRequestedSection resolves the request rows: Your Requests from the
-// viewing profile's requests, Recently Requested from every account's. The
+// viewing profile's requests, Recently Requested from every account's. An
+// optional media_scope ("movie" or "series") limits the row to that type,
+// in the request read and in the item query, so the limit and total count
+// below are the scoped ones; no scope lists both types, as before. Any
+// other scope is rejected, as the recipe's Validate rejects it. The
 // viewer's access applies before the row's limit, so a title the viewer
 // cannot open never takes a card.
 func (f *Fetcher) fetchRequestedSection(ctx context.Context, s ResolvedSection, libraryID *int, libraryIDs []int, userID int, profileID string, filter catalog.AccessFilter) ([]*models.MediaItem, int, error) {
 	if f.RequestedTitles == nil {
 		return []*models.MediaItem{}, 0, nil
+	}
+	cfgFilters := ParseConfigFilters(s.Config)
+	// A flat filter_library_id(s) makes the shared parser skip the query
+	// definition and drop media_scope; these rows still apply it.
+	scope := catalog.ParseRequestedSectionScope(s.Config)
+	cfgFilters.MediaScope = scope
+	cfgFilters.FilterType = scope
+	switch scope {
+	case "", mediaScopeMovie, mediaScopeSeries:
+	default:
+		return nil, 0, fmt.Errorf("%s: media_scope must be 'movie' or 'series'", s.SectionType)
 	}
 	requesterID, requesterProfile := 0, ""
 	if s.SectionType == SectionRequestedByYou {
@@ -1715,11 +1731,11 @@ func (f *Fetcher) fetchRequestedSection(ctx context.Context, s ResolvedSection, 
 		}
 		requesterID, requesterProfile = userID, profileID
 	}
-	contentIDs, err := f.RequestedTitles.AvailableRequestedContentIDs(ctx, requesterID, requesterProfile)
+	contentIDs, err := f.RequestedTitles.AvailableRequestedContentIDs(ctx, requesterID, requesterProfile, cfgFilters.MediaScope)
 	if err != nil {
 		return nil, 0, fmt.Errorf("listing requested titles for %s section: %w", s.SectionType, err)
 	}
-	items, err := f.fetchItemsInListOrder(ctx, contentIDs, 0, libraryID, libraryIDs, filter)
+	items, err := f.fetchItemsInListOrder(ctx, contentIDs, 0, libraryID, libraryIDs, cfgFilters, filter)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -3180,15 +3196,16 @@ func (f *Fetcher) fetchItemsByContentIDsFiltered(ctx context.Context, contentIDs
 }
 
 // fetchItemsInListOrder returns the first limit items of contentIDs, in list
-// order, that the viewer can open. The access filter runs before the limit, so
-// hidden members never take a card from a visible one. A limit of 0 or less
-// returns every visible item.
-func (f *Fetcher) fetchItemsInListOrder(ctx context.Context, contentIDs []string, limit int, libraryID *int, libraryIDs []int, filter catalog.AccessFilter) ([]*models.MediaItem, error) {
+// order, that the viewer can open and that cfgFilters keeps to. The type and
+// access filters run before the limit, so hidden or out-of-scope members
+// never take a card from a visible one. A limit of 0 or less returns every
+// visible item.
+func (f *Fetcher) fetchItemsInListOrder(ctx context.Context, contentIDs []string, limit int, libraryID *int, libraryIDs []int, cfgFilters SectionConfigFilters, filter catalog.AccessFilter) ([]*models.MediaItem, error) {
 	if len(contentIDs) == 0 {
 		return []*models.MediaItem{}, nil
 	}
 
-	conditions, args, fromClause := contentIDScopeConditions(contentIDs, libraryID, libraryIDs, SectionConfigFilters{}, filter)
+	conditions, args, fromClause := contentIDScopeConditions(contentIDs, libraryID, libraryIDs, cfgFilters, filter)
 	fromClause = "unnest($1::text[]) WITH ORDINALITY AS member(content_id, position) JOIN " +
 		fromClause + " ON mi.content_id = member.content_id"
 	where := "TRUE"

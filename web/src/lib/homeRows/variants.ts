@@ -153,6 +153,56 @@ export const VARIANT_FAMILIES: Readonly<Record<string, VariantFamily>> = {
       },
     ],
   },
+  requested_by_you: {
+    control: "web.home.addRow.params.mediaType",
+    follows: "web.home.rows.variants.follows.mediaType",
+    keys: ["media_scope"],
+    options: [
+      {
+        presetKey: "requested_by_you_default",
+        chip: "web.home.addRow.params.mediaEverything",
+        label: "web.home.addRow.params.mediaEverything",
+        values: {},
+      },
+      {
+        presetKey: "requested_by_you_movies",
+        chip: "web.home.addRow.params.mediaMovies",
+        label: "web.home.addRow.params.mediaMovies",
+        values: { media_scope: "movie" },
+      },
+      {
+        presetKey: "requested_by_you_series",
+        chip: "web.home.addRow.params.mediaShows",
+        label: "web.home.addRow.params.mediaShows",
+        values: { media_scope: "series" },
+      },
+    ],
+  },
+  recently_requested: {
+    control: "web.home.addRow.params.mediaType",
+    follows: "web.home.rows.variants.follows.mediaType",
+    keys: ["media_scope"],
+    options: [
+      {
+        presetKey: "recently_requested_default",
+        chip: "web.home.addRow.params.mediaEverything",
+        label: "web.home.addRow.params.mediaEverything",
+        values: {},
+      },
+      {
+        presetKey: "recently_requested_movies",
+        chip: "web.home.addRow.params.mediaMovies",
+        label: "web.home.addRow.params.mediaMovies",
+        values: { media_scope: "movie" },
+      },
+      {
+        presetKey: "recently_requested_series",
+        chip: "web.home.addRow.params.mediaShows",
+        label: "web.home.addRow.params.mediaShows",
+        values: { media_scope: "series" },
+      },
+    ],
+  },
   trending_on_server: {
     control: "web.home.rows.variants.controls.timeWindow",
     follows: "web.home.rows.variants.follows.timeWindow",

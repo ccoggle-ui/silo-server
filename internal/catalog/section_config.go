@@ -43,6 +43,29 @@ func ParseSectionConfigScope(config json.RawMessage) SectionConfigScope {
 	return scope
 }
 
+// ParseRequestedSectionScope returns the media scope a requested_by_you or
+// recently_requested row applies. It is ParseSectionConfigScope, except that
+// a flat filter_library_id(s) makes that parser skip the query definition and
+// drop its media_scope; for these two row types the media_scope still applies.
+func ParseRequestedSectionScope(config json.RawMessage) string {
+	scope := ParseSectionConfigScope(config)
+	if scope.MediaScope != "" {
+		return scope.MediaScope
+	}
+	var flat struct {
+		FilterLibraryID  *int   `json:"filter_library_id"`
+		FilterLibraryIDs []int  `json:"filter_library_ids"`
+		MediaScope       string `json:"media_scope"`
+	}
+	if len(config) > 0 {
+		_ = json.Unmarshal(config, &flat)
+	}
+	if flat.FilterLibraryID == nil && len(flat.FilterLibraryIDs) == 0 {
+		return scope.MediaScope
+	}
+	return strings.ToLower(strings.TrimSpace(flat.MediaScope))
+}
+
 // ParseSectionQueryDefinition parses a stored section config as a query
 // definition. A config is legacy when a legacy key holds a value
 // (filter_type, filter_library_id(s), a flat order, or a string sort);

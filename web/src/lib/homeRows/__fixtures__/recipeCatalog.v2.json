@@ -463,6 +463,30 @@
               "default_params": {},
               "display_name_key": "home.recipe.recentlyRequestedDefault.name",
               "description_short_key": "home.recipe.recentlyRequestedDefault.description"
+            },
+            {
+              "key": "recently_requested_movies",
+              "display_name": "Recently Requested Movies",
+              "icon": "📥",
+              "description_short": "Movies anyone requested that are now in the library.",
+              "description_long": "",
+              "default_params": {
+                "media_scope": "movie"
+              },
+              "display_name_key": "home.section.recentlyRequestedMovies",
+              "description_short_key": "home.recipe.recentlyRequestedMovies.description"
+            },
+            {
+              "key": "recently_requested_series",
+              "display_name": "Recently Requested Shows",
+              "icon": "📥",
+              "description_short": "TV shows anyone requested that are now in the library.",
+              "description_long": "",
+              "default_params": {
+                "media_scope": "series"
+              },
+              "display_name_key": "home.section.recentlyRequestedShows",
+              "description_short_key": "home.recipe.recentlyRequestedSeries.description"
             }
           ],
           "avoid_duplicates": false,
@@ -482,6 +506,30 @@
               "default_params": {},
               "display_name_key": "home.recipe.requestedByYouDefault.name",
               "description_short_key": "home.recipe.requestedByYouDefault.description"
+            },
+            {
+              "key": "requested_by_you_movies",
+              "display_name": "Movies You Requested",
+              "icon": "📬",
+              "description_short": "Movies you requested that are now in the library.",
+              "description_long": "",
+              "default_params": {
+                "media_scope": "movie"
+              },
+              "display_name_key": "home.section.moviesYouRequested",
+              "description_short_key": "home.recipe.requestedByYouMovies.description"
+            },
+            {
+              "key": "requested_by_you_series",
+              "display_name": "Shows You Requested",
+              "icon": "📬",
+              "description_short": "TV shows you requested that are now in the library.",
+              "description_long": "",
+              "default_params": {
+                "media_scope": "series"
+              },
+              "display_name_key": "home.section.showsYouRequested",
+              "description_short_key": "home.recipe.requestedByYouSeries.description"
             }
           ],
           "avoid_duplicates": false,
