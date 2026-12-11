@@ -145,11 +145,12 @@ func (s *Service) notifyFulfilledPending(ctx context.Context) {
 				"request_id", req.ID, "err", err)
 			continue
 		}
-		// The followers have been told. Only the listed rows are cleared,
-		// leaving the follows made for other requests of the title. They are
-		// cleared before the request is stamped, so a failed clear leaves it
-		// unstamped and the next run retries it (the deliveries dedupe)
-		// instead of leaving follows behind for a later request of the title.
+		// The followers have been told. Only the listed rows are stamped
+		// notified (kept as history, hidden from live reads), leaving the
+		// follows made for other requests of the title live. They are
+		// stamped before the request is stamped, so a failed stamp leaves
+		// it unstamped and the next run retries it (the deliveries dedupe)
+		// instead of leaving live follows behind for a later request.
 		if err := s.store.ClearRequestFollowers(ctx, *req, followers); err != nil {
 			slog.WarnContext(ctx, "request fulfill-notify: clear followers failed", "component", "requests",
 				"request_id", req.ID, "err", err)

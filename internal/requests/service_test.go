@@ -816,11 +816,15 @@ type fakeStore struct {
 	reconciled    []string
 	follows       map[string]Follower // key: media_type/tmdb_id/user_id/profile_id
 	followFor     map[string]string   // follow key -> the request it waits for
-	clearErr      error               // returned by ClearRequestFollowers when set
-	markErr       error               // returned by MarkFulfilledNotified when set
-	routes        []Route
-	factsSet      map[string]RoutingFacts
-	groupLimits   map[int64]*GroupLimit
+	// followCreatedAt and followNotifiedAt key on the followKey above;
+	// a follow present in followNotifiedAt is history, not a live follow.
+	followCreatedAt  map[string]time.Time
+	followNotifiedAt map[string]time.Time
+	clearErr         error // returned by ClearRequestFollowers when set
+	markErr          error // returned by MarkFulfilledNotified when set
+	routes           []Route
+	factsSet         map[string]RoutingFacts
+	groupLimits      map[int64]*GroupLimit
 	// userLimitReads counts policy resolutions (each reads the account's limit once).
 	userLimitReads int
 	// trackActive makes CreateRequest record the new request as the title's
@@ -1259,6 +1263,9 @@ func (f *fakeStore) SetOutcome(_ context.Context, id string, from StateGuard, ou
 	if outcome == OutcomeDeclined || outcome == OutcomeCancelled {
 		req.OutcomeReason = message
 		for key := range f.follows {
+			if _, notified := f.followNotifiedAt[key]; notified {
+				continue
+			}
 			if f.followFor[key] == req.ID {
 				delete(f.follows, key)
 			}
@@ -1534,6 +1541,12 @@ func (f *fakeStore) seedFollowForLocked(mediaType MediaType, tmdbID int, viewer 
 	key := followKey(mediaType, tmdbID, viewer.UserID, viewer.ProfileID, requestID)
 	f.follows[key] = Follower{UserID: viewer.UserID, ProfileID: viewer.ProfileID}
 	f.followFor[key] = requestID
+	if f.followCreatedAt == nil {
+		f.followCreatedAt = map[string]time.Time{}
+	}
+	if _, ok := f.followCreatedAt[key]; !ok {
+		f.followCreatedAt[key] = time.Now()
+	}
 }
 
 func (f *fakeStore) UnfollowTitle(_ context.Context, mediaType MediaType, tmdbID int, viewer Viewer) error {
@@ -1542,7 +1555,12 @@ func (f *fakeStore) UnfollowTitle(_ context.Context, mediaType MediaType, tmdbID
 	prefix := fmt.Sprintf("%s/%d/%d/%s/", mediaType, tmdbID, viewer.UserID, viewer.ProfileID)
 	for key := range f.follows {
 		if strings.HasPrefix(key, prefix) {
+			if _, notified := f.followNotifiedAt[key]; notified {
+				continue
+			}
 			delete(f.follows, key)
+			delete(f.followFor, key)
+			delete(f.followCreatedAt, key)
 		}
 	}
 	return nil
@@ -1553,6 +1571,9 @@ func (f *fakeStore) FollowedRequests(_ context.Context, requestIDs []string, vie
 	defer f.mu.Unlock()
 	out := map[string]bool{}
 	for key, follower := range f.follows {
+		if _, notified := f.followNotifiedAt[key]; notified {
+			continue
+		}
 		if follower.UserID == viewer.UserID && follower.ProfileID == viewer.ProfileID && slices.Contains(requestIDs, f.followFor[key]) {
 			out[f.followFor[key]] = true
 		}
@@ -1565,6 +1586,9 @@ func (f *fakeStore) ListRequestFollowers(_ context.Context, req Request) ([]Foll
 	defer f.mu.Unlock()
 	var out []Follower
 	for key, follower := range f.follows {
+		if _, notified := f.followNotifiedAt[key]; notified {
+			continue
+		}
 		if f.followFor[key] == req.ID {
 			out = append(out, follower)
 		}
@@ -1578,13 +1602,17 @@ func (f *fakeStore) ListRequestFollowers(_ context.Context, req Request) ([]Foll
 	return out, nil
 }
 
-// titleFollowers lists every follow on a title, whichever request it waits for.
+// titleFollowers lists every live follow on a title, whichever request
+// it waits for. Notified history is left out, as the live reads leave it.
 func (f *fakeStore) titleFollowers(mediaType MediaType, tmdbID int) ([]Follower, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	prefix := fmt.Sprintf("%s/%d/", mediaType, tmdbID)
 	var out []Follower
 	for key, follower := range f.follows {
+		if _, notified := f.followNotifiedAt[key]; notified {
+			continue
+		}
 		if strings.HasPrefix(key, prefix) {
 			out = append(out, follower)
 		}
@@ -1598,10 +1626,46 @@ func (f *fakeStore) ClearRequestFollowers(_ context.Context, req Request, follow
 	if f.clearErr != nil {
 		return f.clearErr
 	}
+	if f.followNotifiedAt == nil {
+		f.followNotifiedAt = map[string]time.Time{}
+	}
 	for _, follower := range followers {
-		delete(f.follows, followKey(req.MediaType, req.TMDBID, follower.UserID, follower.ProfileID, req.ID))
+		key := followKey(req.MediaType, req.TMDBID, follower.UserID, follower.ProfileID, req.ID)
+		if _, ok := f.follows[key]; ok {
+			f.followNotifiedAt[key] = time.Now()
+		}
 	}
 	return nil
+}
+
+func (f *fakeStore) ListRequestFollowHistory(_ context.Context, requestIDs []string) ([]RequestFollow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []RequestFollow
+	for key, follower := range f.follows {
+		requestID := f.followFor[key]
+		if !slices.Contains(requestIDs, requestID) {
+			continue
+		}
+		row := RequestFollow{
+			UserID: follower.UserID, ProfileID: follower.ProfileID,
+			RequestID: requestID, CreatedAt: f.followCreatedAt[key],
+		}
+		if notifiedAt, ok := f.followNotifiedAt[key]; ok {
+			row.NotifiedAt = &notifiedAt
+		}
+		out = append(out, row)
+	}
+	slices.SortFunc(out, func(a, b RequestFollow) int {
+		if c := strings.Compare(a.RequestID, b.RequestID); c != 0 {
+			return c
+		}
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
+		}
+		return a.UserID - b.UserID
+	})
+	return out, nil
 }
 
 func (f *fakeStore) ListRoutes(context.Context) ([]Route, error) {

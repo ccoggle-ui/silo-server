@@ -6,8 +6,10 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Following a title: a profile that finds a title someone else has already
@@ -18,15 +20,28 @@ import (
 // notification goes to its own follows, and a profile can follow each of them.
 // A follow survives its request failing: the title's next request takes over
 // the follows of a failed or replaced one.
-// It is cleared once the fulfilled notification has gone out, and when its
-// request is declined or withdrawn: the title is then no longer on its way,
-// and the follower can request it themselves. The requester is always
-// notified and never needs a follow.
+// Once the fulfilled notification has gone out a follow is stamped
+// notified_at and kept as history, invisible to every live read and
+// removal; it is deleted only when its request is declined or withdrawn
+// (the title is then no longer on its way, and the follower can request
+// it themselves) or when the request row itself is deleted. The
+// requester is always notified and never needs a follow.
 
 // Follower is a profile waiting to hear that a requested title is available.
 type Follower struct {
 	UserID    int
 	ProfileID string
+}
+
+// RequestFollow is one row of a request's follow history: a profile that
+// followed the request, when, and when the fulfilled notification told
+// it (nil while the follow is still live).
+type RequestFollow struct {
+	UserID     int
+	ProfileID  string
+	RequestID  string
+	CreatedAt  time.Time
+	NotifiedAt *time.Time
 }
 
 // Follow records that the viewer's profile wants to hear when the title
@@ -169,7 +184,7 @@ func (r *Repository) FollowTitle(ctx context.Context, mediaType MediaType, tmdbI
 // forgetTitleFollows removes the follows of a request that was just declined
 // or withdrawn.
 func forgetTitleFollows(ctx context.Context, exec requestExecutor, closed *Request) error {
-	if _, err := exec.Exec(ctx, `DELETE FROM media_request_follows WHERE request_id = $1`, closed.ID); err != nil {
+	if _, err := exec.Exec(ctx, `DELETE FROM media_request_follows WHERE request_id = $1 AND notified_at IS NULL`, closed.ID); err != nil {
 		return fmt.Errorf("forget title follows: %w", err)
 	}
 	return nil
@@ -191,6 +206,7 @@ func adoptTitleFollows(ctx context.Context, exec requestExecutor, req *Request) 
 		DELETE FROM media_request_follows f
 		USING media_request_follows keep
 		WHERE f.request_id IN (`+failed+`) AND keep.request_id IN (`+failed+`)
+		  AND f.notified_at IS NULL AND keep.notified_at IS NULL
 		  AND keep.user_id = f.user_id AND keep.profile_id = f.profile_id
 		  AND (keep.created_at, keep.request_id) < (f.created_at, f.request_id)
 	`, req.MediaType, req.TMDBID); err != nil {
@@ -198,18 +214,20 @@ func adoptTitleFollows(ctx context.Context, exec requestExecutor, req *Request) 
 	}
 	if _, err := exec.Exec(ctx, `
 		UPDATE media_request_follows SET request_id = $3
-		WHERE request_id IN (`+failed+`)
+		WHERE request_id IN (`+failed+`) AND notified_at IS NULL
 	`, req.MediaType, req.TMDBID, req.ID); err != nil {
 		return fmt.Errorf("adopt title follows: %w", err)
 	}
 	return nil
 }
 
-// UnfollowTitle removes the profile's follows on every request of the title.
+// UnfollowTitle removes the profile's live follows on every request of
+// the title. Notified follows are history and stay.
 func (r *Repository) UnfollowTitle(ctx context.Context, mediaType MediaType, tmdbID int, viewer Viewer) error {
 	if _, err := r.pool.Exec(ctx, `
 		DELETE FROM media_request_follows
 		WHERE media_type = $1 AND tmdb_id = $2 AND user_id = $3 AND profile_id = $4
+		  AND notified_at IS NULL
 	`, mediaType, tmdbID, viewer.UserID, viewer.ProfileID); err != nil {
 		return fmt.Errorf("unfollow title: %w", err)
 	}
@@ -225,6 +243,7 @@ func (r *Repository) FollowedRequests(ctx context.Context, requestIDs []string, 
 	rows, err := r.pool.Query(ctx, `
 		SELECT request_id FROM media_request_follows
 		WHERE request_id = ANY($1) AND user_id = $2 AND profile_id = $3
+		  AND notified_at IS NULL
 	`, requestIDs, viewer.UserID, viewer.ProfileID)
 	if err != nil {
 		return nil, fmt.Errorf("list followed requests: %w", err)
@@ -244,7 +263,7 @@ func (r *Repository) FollowedRequests(ctx context.Context, requestIDs []string, 
 func (r *Repository) ListRequestFollowers(ctx context.Context, req Request) ([]Follower, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT user_id, profile_id FROM media_request_follows
-		WHERE request_id = $1
+		WHERE request_id = $1 AND notified_at IS NULL
 		ORDER BY created_at, user_id, profile_id
 	`, req.ID)
 	if err != nil {
@@ -300,6 +319,7 @@ func (r *Repository) AwaitingFulfillment(ctx context.Context, tx pgx.Tx, mediaTy
 			       OR EXISTS (
 			           SELECT 1 FROM media_request_follows f
 			           WHERE f.request_id = media_requests.id
+			             AND f.notified_at IS NULL
 			             AND f.user_id = p.user_id AND f.profile_id = p.profile_id)))
 	`, mediaType, tmdbIDs, userIDs, profileIDs)
 	if err != nil {
@@ -316,9 +336,10 @@ func (r *Repository) AwaitingFulfillment(ctx context.Context, tx pgx.Tx, mediaTy
 	return out, rows.Err()
 }
 
-// ClearRequestFollowers removes the listed follows once the request's
-// notification has gone out. A profile that unfollowed and followed again
-// since, for a newer request, keeps its new follow.
+// ClearRequestFollowers stamps the listed follows notified once the
+// request's notification has gone out, instead of deleting them, so they
+// survive as follow history. A profile that unfollowed and followed
+// again since, for a newer request, keeps its new live follow.
 func (r *Repository) ClearRequestFollowers(ctx context.Context, req Request, followers []Follower) error {
 	if len(followers) == 0 {
 		return nil
@@ -330,11 +351,44 @@ func (r *Repository) ClearRequestFollowers(ctx context.Context, req Request, fol
 		profileIDs = append(profileIDs, f.ProfileID)
 	}
 	if _, err := r.pool.Exec(ctx, `
-		DELETE FROM media_request_follows
+		UPDATE media_request_follows SET notified_at = now()
 		WHERE request_id = $1
+		  AND notified_at IS NULL
 		  AND (user_id, profile_id) IN (SELECT * FROM unnest($2::int[], $3::text[]))
 	`, req.ID, userIDs, profileIDs); err != nil {
 		return fmt.Errorf("clear request followers: %w", err)
 	}
 	return nil
+}
+
+// ListRequestFollowHistory lists every follow of the requests, notified
+// or still live, for the title page's "requested by" history.
+func (r *Repository) ListRequestFollowHistory(ctx context.Context, requestIDs []string) ([]RequestFollow, error) {
+	if len(requestIDs) == 0 {
+		return nil, nil
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT user_id, profile_id, request_id, created_at, notified_at
+		FROM media_request_follows
+		WHERE request_id = ANY($1)
+		ORDER BY request_id, created_at, user_id, profile_id
+	`, requestIDs)
+	if err != nil {
+		return nil, fmt.Errorf("list request follow history: %w", err)
+	}
+	defer rows.Close()
+	var out []RequestFollow
+	for rows.Next() {
+		var f RequestFollow
+		var notified pgtype.Timestamptz
+		if err := rows.Scan(&f.UserID, &f.ProfileID, &f.RequestID, &f.CreatedAt, &notified); err != nil {
+			return nil, err
+		}
+		if notified.Valid {
+			t := notified.Time
+			f.NotifiedAt = &t
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
 }

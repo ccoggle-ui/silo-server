@@ -102,6 +102,9 @@ type Store interface {
 	FollowedRequests(ctx context.Context, requestIDs []string, viewer Viewer) (map[string]bool, error)
 	ListRequestFollowers(ctx context.Context, req Request) ([]Follower, error)
 	ClearRequestFollowers(ctx context.Context, req Request, followers []Follower) error
+	// ListRequestFollowHistory lists every follow of the requests,
+	// notified or still live.
+	ListRequestFollowHistory(ctx context.Context, requestIDs []string) ([]RequestFollow, error)
 	// ListRoutes returns every routing rule, in no particular order;
 	// decideRoutes orders them.
 	ListRoutes(ctx context.Context) ([]Route, error)

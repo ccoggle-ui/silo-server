@@ -185,6 +185,48 @@ func TestClosingRequestForgetsFollowsDatabase(t *testing.T) {
 	}
 }
 
+// Once the fulfilled notification has gone out, a follow is stamped
+// notified and kept as history: the live reads stop seeing it, the
+// history lists it with its notified time, and unfollowing leaves it be.
+func TestNotifiedFollowsAreHistoryDatabase(t *testing.T) {
+	repo, _ := lifecycleTestRepository(t)
+	ctx := t.Context()
+	follower := Viewer{UserID: 1, ProfileID: "profile-a"}
+	req := insertLifecycleRequest(t, repo, "notified", 5, 974, StatusApproved)
+	if err := repo.FollowTitle(ctx, MediaTypeMovie, 974, follower); err != nil {
+		t.Fatal(err)
+	}
+	followers, err := repo.ListRequestFollowers(ctx, *req)
+	if err != nil || len(followers) != 1 {
+		t.Fatalf("live followers = %+v, err = %v; want one", followers, err)
+	}
+	if err := repo.ClearRequestFollowers(ctx, *req, followers); err != nil {
+		t.Fatal(err)
+	}
+	if followers, err := repo.ListRequestFollowers(ctx, *req); err != nil || len(followers) != 0 {
+		t.Fatalf("live followers after the fulfilled clear = %+v, err = %v; want none", followers, err)
+	}
+	followed, err := repo.FollowedRequests(ctx, []string{req.ID}, follower)
+	if err != nil || followed[req.ID] {
+		t.Fatalf("FollowedRequests after the clear = %v, err = %v; want not followed", followed, err)
+	}
+	history, err := repo.ListRequestFollowHistory(ctx, []string{req.ID})
+	if err != nil || len(history) != 1 {
+		t.Fatalf("follow history = %+v, err = %v; want the one notified follow", history, err)
+	}
+	if got := history[0]; got.UserID != follower.UserID || got.ProfileID != follower.ProfileID ||
+		got.RequestID != req.ID || got.CreatedAt.IsZero() || got.NotifiedAt == nil {
+		t.Fatalf("follow history row = %+v, want the follower's notified follow", got)
+	}
+
+	if err := repo.UnfollowTitle(ctx, MediaTypeMovie, 974, follower); err != nil {
+		t.Fatal(err)
+	}
+	if history, err := repo.ListRequestFollowHistory(ctx, []string{req.ID}); err != nil || len(history) != 1 || history[0].NotifiedAt == nil {
+		t.Fatalf("follow history after unfollow = %+v, err = %v; want the notified row kept", history, err)
+	}
+}
+
 // titleFollowers lists every follow on a title, whichever request it waits for.
 func titleFollowers(ctx context.Context, pool *pgxpool.Pool, mediaType MediaType, tmdbID int) ([]Follower, error) {
 	rows, err := pool.Query(ctx, `SELECT user_id, profile_id FROM media_request_follows

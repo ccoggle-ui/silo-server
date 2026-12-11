@@ -820,6 +820,7 @@
 ./internal/requests TestDeleteServerWithLiveTargetsDatabase
 ./internal/requests TestIntegrationKeyStaysWithItsAddressDatabase
 ./internal/requests TestClosingRequestForgetsFollowsDatabase
+./internal/requests TestNotifiedFollowsAreHistoryDatabase
 ./internal/requests TestDiscoverLayoutDatabase
 ./internal/requests TestRoutingFactsMergeDatabase
 ./internal/requests TestSeasonDetailsRoundTripDatabase
