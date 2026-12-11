@@ -459,6 +459,7 @@ export const v2Operations = {
   "GET /api/v2/catalog/items/{id}/collections": "listCatalogItemCollections",
   "GET /api/v2/catalog/items/{id}/episodes": "listCatalogItemEpisodes",
   "GET /api/v2/catalog/items/{id}/manga-files": "listCatalogItemMangaFiles",
+  "GET /api/v2/catalog/items/{id}/requesters": "listCatalogItemRequesters",
   "GET /api/v2/catalog/items/{id}/themes/{theme_id}/audio": "getThemeSongAudio",
   "GET /api/v2/catalog/items/{id}/title-allowances": "listTitleAllowanceProfiles",
   "GET /api/v2/catalog/items/{id}/versions": "listCatalogItemVersions",

@@ -28,6 +28,7 @@ import ExtrasSection from "./components/ExtrasSection";
 import QualityBadges from "./components/QualityBadges";
 import ScoreRow from "./components/ScoreRow";
 import HeroCrewLine from "./components/HeroCrewLine";
+import RequestedBy from "./components/RequestedBy";
 import MediaUserActionBar from "./components/MediaUserActionBar";
 import {
   selectDefaultPlaybackVariantVersion,
@@ -285,6 +286,9 @@ export default function MovieContent({
             "tagline",
           )}
           crewLine={<HeroCrewLine crew={item.crew ?? []} genres={item.genres} />}
+          requestedBy={
+            <RequestedBy contentId={item.content_id} itemType={item.type} libraryId={libraryId} />
+          }
           actions={
             <MediaUserActionBar
               item={item}

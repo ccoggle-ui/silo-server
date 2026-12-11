@@ -30,6 +30,7 @@ import TrailersSection from "./components/TrailersSection";
 import ExtrasSection from "./components/ExtrasSection";
 import ScoreRow from "./components/ScoreRow";
 import HeroCrewLine from "./components/HeroCrewLine";
+import RequestedBy from "./components/RequestedBy";
 import MediaUserActionBar from "./components/MediaUserActionBar";
 import { SeasonCarouselSkeleton, RecommendationGridSkeleton } from "./components/SectionSkeletons";
 import { getSeasonDisplayTitle, resolveSeriesPrimaryAction } from "./itemDetailLayout";
@@ -213,6 +214,9 @@ export default function SeriesContent({
                 jobLabel={t("web.detail.overview.createdBy")}
                 leadJobs={SERIES_LEAD_JOBS}
               />
+            }
+            requestedBy={
+              <RequestedBy contentId={item.content_id} itemType={item.type} libraryId={libraryId} />
             }
             actions={
               <MediaUserActionBar

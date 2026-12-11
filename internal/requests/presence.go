@@ -2,11 +2,13 @@ package requests
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"strings"
 
 	"github.com/Silo-Server/silo-server/internal/catalog"
+	"github.com/Silo-Server/silo-server/internal/models"
 )
 
 type PresenceCandidate struct {
@@ -35,8 +37,18 @@ type tmdbBackfiller interface {
 
 type CatalogPresence struct {
 	items        presenceItemLookup
+	itemByID     itemGetter
+	providerIDs  providerIDLookup
 	seasons      seasonLookup
 	tmdbBackfill tmdbBackfiller
+}
+
+type itemGetter interface {
+	GetByID(ctx context.Context, contentID string) (*models.MediaItem, error)
+}
+
+type providerIDLookup interface {
+	GetByContentID(ctx context.Context, contentID string) ([]*models.MediaItemProviderID, error)
 }
 
 type seasonLookup interface {
@@ -45,16 +57,63 @@ type seasonLookup interface {
 
 func NewCatalogPresence(items *catalog.ItemRepository, providerIDs ...*catalog.ProviderIDRepository) *CatalogPresence {
 	var itemLookup presenceItemLookup
+	var byID itemGetter
 	var seasons seasonLookup
 	if items != nil {
 		itemLookup = items
+		byID = items
 		seasons = items
 	}
+	var providerLookup providerIDLookup
 	var backfill tmdbBackfiller
 	if len(providerIDs) > 0 && providerIDs[0] != nil {
+		providerLookup = providerIDs[0]
 		backfill = providerIDs[0]
 	}
-	return &CatalogPresence{items: itemLookup, seasons: seasons, tmdbBackfill: backfill}
+	return &CatalogPresence{
+		items:        itemLookup,
+		itemByID:     byID,
+		providerIDs:  providerLookup,
+		seasons:      seasons,
+		tmdbBackfill: backfill,
+	}
+}
+
+// ItemProviderIDs reads a movie or series' current and durable provider IDs
+// from media_items and media_item_provider_ids without mutating anything.
+func (p *CatalogPresence) ItemProviderIDs(ctx context.Context, contentID string) (ItemIdentity, error) {
+	if p == nil || strings.TrimSpace(contentID) == "" {
+		return ItemIdentity{}, nil
+	}
+	out := ItemIdentity{ContentID: contentID}
+	if p.itemByID != nil {
+		item, err := p.itemByID.GetByID(ctx, contentID)
+		if err != nil {
+			if errors.Is(err, catalog.ErrItemNotFound) {
+				return ItemIdentity{}, nil
+			}
+			return ItemIdentity{}, err
+		}
+		out.MediaType = MediaType(item.Type)
+		if out.MediaType != MediaTypeMovie && out.MediaType != MediaTypeSeries {
+			return out, nil
+		}
+		out.addProviderID("tmdb", item.TmdbID)
+		out.addProviderID("tvdb", item.TvdbID)
+		out.addProviderID("imdb", item.ImdbID)
+	}
+	if p.providerIDs != nil {
+		rows, err := p.providerIDs.GetByContentID(ctx, contentID)
+		if err != nil {
+			return ItemIdentity{}, err
+		}
+		for _, row := range rows {
+			if row != nil {
+				out.addProviderID(row.Provider, row.ProviderID)
+			}
+		}
+	}
+	return out, nil
 }
 
 // SeasonAvailability implements SeasonPresenceResolver. Once a season has

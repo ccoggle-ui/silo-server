@@ -19,6 +19,7 @@ type fakeRequests struct {
 	err      error
 	// detailDownload is the download progress GetDetail reports.
 	detailDownload *mediarequests.DownloadProgress
+	itemRequesters []mediarequests.ItemRequester
 
 	lastViewer mediarequests.Viewer
 	lastFilter mediarequests.ListFilter
@@ -214,6 +215,13 @@ func (f *fakeRequests) Unfollow(_ context.Context, viewer mediarequests.Viewer, 
 	return f.record(viewer, "unfollow", mediaType, tmdbID)
 }
 
+func (f *fakeRequests) ListItemRequesters(_ context.Context, viewer mediarequests.Viewer, item mediarequests.ItemIdentity) ([]mediarequests.ItemRequester, error) {
+	if err := f.record(viewer, "list-item-requesters", item); err != nil {
+		return nil, err
+	}
+	return f.itemRequesters, nil
+}
+
 func requestDeps(svc *fakeRequests) Dependencies {
 	deps := pilotDeps(nil, nil)
 	if svc != nil {
@@ -233,7 +241,13 @@ func fixtureRequests() *fakeRequests {
 	downloading.Status = mediarequests.StatusDownloading
 	downloading.Targets[0].Status = mediarequests.StatusDownloading
 	downloading.Targets[0].Download = fixtureDownload()
-	return &fakeRequests{requests: []*mediarequests.Request{downloading, pending, other}}
+	return &fakeRequests{
+		requests: []*mediarequests.Request{downloading, pending, other},
+		itemRequesters: []mediarequests.ItemRequester{
+			{UserID: 1, ProfileID: "p-owner", Name: "Laura", Avatar: "preset:avatar-1", IsViewer: true, Role: mediarequests.RequesterRoleRequester, At: fixedTime()},
+			{UserID: 2, ProfileID: "p-primary", Name: "Sam", Avatar: "preset:avatar-3", IsViewer: false, Role: mediarequests.RequesterRoleFollower, At: fixedTime().Add(time.Hour)},
+		},
+	}
 }
 
 // fixtureDownload is a 4 GiB download 43% of the way.

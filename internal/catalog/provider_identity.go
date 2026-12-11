@@ -18,14 +18,14 @@ import (
 // existing item for a file's tags; the scanner uses it to tell whether a
 // renamed file's tags still resolve to the title it is linked to.
 func IdentityProviderIDsContradict(itemType string, a, b map[string]string) bool {
-	return identityProviderIDSetsContradict(itemType, providerIDSet(a), providerIDSet(b))
+	return IdentityProviderIDSetsContradict(itemType, providerIDSet(a), providerIDSet(b))
 }
 
-// identityProviderIDSetsContradict is IdentityProviderIDsContradict for sides
+// IdentityProviderIDSetsContradict is IdentityProviderIDsContradict for sides
 // that may carry several IDs per provider (a title's current and former IDs,
 // an item's column and durable rows): at the first provider both carry, they
 // name the same title when any ID on one side equals one on the other.
-func identityProviderIDSetsContradict(itemType string, a, b map[string][]string) bool {
+func IdentityProviderIDSetsContradict(itemType string, a, b map[string][]string) bool {
 	for _, key := range contentid.AnchorPrecedence(itemType) {
 		if len(a[key]) == 0 || len(b[key]) == 0 {
 			continue

@@ -1349,6 +1349,26 @@ empty, never null.
 episode or season ID. The Jellyfin surface's `GET /Items/{id}/Collections` lists server
 collections only (see the Jellyfin compatibility notes).
 
+## Who requested a title
+
+`GET /api/v2/catalog/items/{id}/requesters?library_id=` (`listCatalogItemRequesters`)
+answers the profiles that requested or followed a library movie or series
+(`{"items": [...]}`). Each entry carries `profile_name`, built-in `avatar`
+identifier (empty for uploaded avatars on other accounts), optional `avatar_url`
+(only for the viewer's own account), `is_viewer`, `role` (`requester` or
+`follower`), and `at`. No account or profile identifiers of other users are
+exposed.
+
+The item check reuses the same library access and parental-rating rules as
+`getCatalogItem`, returning `404` when the item is missing or hidden from the
+viewer. Non-movie/series items return an empty list. While requests are turned
+off server-wide, the list is empty for everyone. While
+`request_settings.show_requesters` is off (the default), only the viewing
+profile's own entry is returned unless the caller is an acting administrator;
+when enabled, anyone who can see the item sees all entries (up to 50,
+requesters before followers). `GET /api/v2/requests/status` advertises
+`requesters_supported: true`.
+
 ## History ordering
 
 History defaults to chronological watch-event order. Explicit `date_viewed`

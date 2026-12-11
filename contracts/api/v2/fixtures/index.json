@@ -10731,6 +10731,27 @@
       "body_file": "list_catalog_item_manga_files_ok.json"
     },
     {
+      "name": "list_catalog_item_requesters_ok",
+      "operation_id": "listCatalogItemRequesters",
+      "scenario": "Requesters and followers of a library movie: viewer sees own avatar_url and other accounts only show display name and preset avatar.",
+      "request": {
+        "method": "GET",
+        "path": "/api/v2/catalog/items/movie:heat-1995/requesters",
+        "headers": {
+          "Authorization": "Bearer tok-member",
+          "X-Profile-Id": "p-owner"
+        }
+      },
+      "expected_status": 200,
+      "response_headers": {
+        "Cache-Control": "no-store",
+        "Content-Type": "application/json"
+      },
+      "response_media_type": "application/json",
+      "schema": "#/components/schemas/CatalogItemRequesterCollection",
+      "body_file": "list_catalog_item_requesters_ok.json"
+    },
+    {
       "name": "list_catalog_item_versions_ok",
       "operation_id": "listCatalogItemVersions",
       "scenario": "The playable file versions of a movie.",

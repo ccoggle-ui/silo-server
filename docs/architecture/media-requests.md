@@ -770,3 +770,31 @@ submission error and the slot its failure returned. Every other cancel clears
 attempt still counts. The store
 checks the quota under the requester's advisory lock, so concurrent creates
 cannot both take the last slot.
+
+## Who requested a title
+
+A library movie or series page can list which profiles asked for it
+(`GET /api/v2/catalog/items/{id}/requesters`, `listCatalogItemRequesters`).
+`GET /api/v2/requests/status` advertises `requesters_supported`, and
+`GET /api/v2/admin/requests/capabilities` advertises
+`show_requesters_supported`.
+
+- Matching is read-only against `media_requests` (all outcomes except `declined`
+  and `cancelled`; `failed` requests still count because someone asked for the
+  title) and their follow history (`ListRequestFollowHistory`), using all of the
+  item's current and durable TMDB, TVDB, and IMDb IDs (`media_items` and
+  `media_item_provider_ids`) with `IdentityProviderIDSetsContradict` filtering
+  TVDB/IMDb-only matches. Non-movie/series items return an empty list.
+- Entries are deduplicated per `(user_id, profile_id)` keeping `requester` over
+  `follower` and the earliest timestamp on ties, ordered requesters first then
+  chronologically, and capped at 50 existing profiles.
+- Visibility obeys server-wide `requests_enabled` and `request_settings.show_requesters`
+  (default `false`, opt-in): while requests are disabled server-wide, everyone
+  receives an empty list; while `show_requesters` is off, non-admins see only
+  their own profile's entry (`is_viewer: true`) while an acting admin
+  (`apimw.ActingAdmin`, not `claims.Role`) sees all entries; while
+  `show_requesters` is on, anyone who can open the item sees all entries.
+- Deleted profiles are skipped, and responses carry only `profile_name`, built-in
+  `avatar` identifiers (`avatar_url` only for the viewer's own account), `is_viewer`,
+  `role`, and `at` — never another account's user ID, profile ID, email,
+  username, or uploaded-avatar URL.

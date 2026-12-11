@@ -42,10 +42,10 @@ func (r *Repository) GetSettings(ctx context.Context) (Settings, error) {
 	var s Settings
 	err := r.pool.QueryRow(ctx, `
 		SELECT requests_enabled, global_max_requests, global_window_days,
-		       global_auto_approval_enabled, force_dual_quality, watchlist_requests, updated_at, revision
+		       global_auto_approval_enabled, force_dual_quality, watchlist_requests, show_requesters, updated_at, revision
 		FROM request_settings
 		WHERE id = true
-	`).Scan(&s.RequestsEnabled, &s.GlobalMaxRequests, &s.GlobalWindowDays, &s.GlobalAutoApprovalEnabled, &s.ForceDualQuality, &s.WatchlistRequests, &s.UpdatedAt, &s.Revision)
+	`).Scan(&s.RequestsEnabled, &s.GlobalMaxRequests, &s.GlobalWindowDays, &s.GlobalAutoApprovalEnabled, &s.ForceDualQuality, &s.WatchlistRequests, &s.ShowRequesters, &s.UpdatedAt, &s.Revision)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Settings{
@@ -54,6 +54,7 @@ func (r *Repository) GetSettings(ctx context.Context) (Settings, error) {
 				GlobalWindowDays:          7,
 				GlobalAutoApprovalEnabled: false,
 				WatchlistRequests:         true,
+				ShowRequesters:            false,
 			}, nil
 		}
 		return Settings{}, fmt.Errorf("get request settings: %w", err)
@@ -62,15 +63,15 @@ func (r *Repository) GetSettings(ctx context.Context) (Settings, error) {
 }
 
 // UpdateSettings is the v1 settings write. The frozen v1 body does not carry
-// watchlist_requests, so the stored value is kept.
+// watchlist_requests or show_requesters, so the stored values are kept.
 func (r *Repository) UpdateSettings(ctx context.Context, settings Settings) (Settings, error) {
-	return r.updateSettings(ctx, r.pool, settings, -1, nil)
+	return r.updateSettings(ctx, r.pool, settings, -1, nil, nil)
 }
 
 // updateSettings writes the settings row when its revision still equals
-// expected (-1 skips the check). A nil watchlist keeps the stored
-// watchlist_requests value, true on a first write.
-func (r *Repository) updateSettings(ctx context.Context, exec requestExecutor, settings Settings, expected int64, watchlist *bool) (Settings, error) {
+// expected (-1 skips the check). A nil watchlist or showRequesters keeps the
+// stored value (true / false on a first write).
+func (r *Repository) updateSettings(ctx context.Context, exec requestExecutor, settings Settings, expected int64, watchlist, showRequesters *bool) (Settings, error) {
 	if settings.GlobalWindowDays <= 0 {
 		settings.GlobalWindowDays = 7
 	}
@@ -82,9 +83,9 @@ func (r *Repository) updateSettings(ctx context.Context, exec requestExecutor, s
 	err := exec.QueryRow(ctx, `
 		INSERT INTO request_settings (
 			id, requests_enabled, global_max_requests, global_window_days,
-			global_auto_approval_enabled, force_dual_quality, watchlist_requests, updated_at
+			global_auto_approval_enabled, force_dual_quality, watchlist_requests, show_requesters, updated_at
 		)
-		VALUES (true, $1, $2, $3, $4, $5, COALESCE($7::boolean, true), now())
+		VALUES (true, $1, $2, $3, $4, $5, COALESCE($7::boolean, true), COALESCE($8::boolean, false), now())
 		ON CONFLICT (id) DO UPDATE SET
 			requests_enabled = EXCLUDED.requests_enabled,
 			global_max_requests = EXCLUDED.global_max_requests,
@@ -92,12 +93,13 @@ func (r *Repository) updateSettings(ctx context.Context, exec requestExecutor, s
 			global_auto_approval_enabled = EXCLUDED.global_auto_approval_enabled,
 			force_dual_quality = EXCLUDED.force_dual_quality,
 			watchlist_requests = COALESCE($7::boolean, request_settings.watchlist_requests),
+			show_requesters = COALESCE($8::boolean, request_settings.show_requesters),
 			updated_at = now()
 		WHERE $6::bigint = -1 OR request_settings.revision = $6
 		RETURNING requests_enabled, global_max_requests, global_window_days,
-		          global_auto_approval_enabled, force_dual_quality, watchlist_requests, updated_at, revision
-	`, settings.RequestsEnabled, settings.GlobalMaxRequests, settings.GlobalWindowDays, settings.GlobalAutoApprovalEnabled, settings.ForceDualQuality, expected, watchlist).
-		Scan(&s.RequestsEnabled, &s.GlobalMaxRequests, &s.GlobalWindowDays, &s.GlobalAutoApprovalEnabled, &s.ForceDualQuality, &s.WatchlistRequests, &s.UpdatedAt, &s.Revision)
+		          global_auto_approval_enabled, force_dual_quality, watchlist_requests, show_requesters, updated_at, revision
+	`, settings.RequestsEnabled, settings.GlobalMaxRequests, settings.GlobalWindowDays, settings.GlobalAutoApprovalEnabled, settings.ForceDualQuality, expected, watchlist, showRequesters).
+		Scan(&s.RequestsEnabled, &s.GlobalMaxRequests, &s.GlobalWindowDays, &s.GlobalAutoApprovalEnabled, &s.ForceDualQuality, &s.WatchlistRequests, &s.ShowRequesters, &s.UpdatedAt, &s.Revision)
 	if err != nil {
 		return Settings{}, fmt.Errorf("update request settings: %w", err)
 	}
@@ -247,6 +249,32 @@ func (r *Repository) ListRequestedTMDB(ctx context.Context, viewer Viewer, media
 		out[id] = true
 	}
 	return out, nil
+}
+
+func (r *Repository) ListRequestsByProviderIDs(ctx context.Context, mediaType MediaType, tmdbIDs, tvdbIDs []int, imdbIDs []string) ([]*Request, error) {
+	if len(tmdbIDs) == 0 && len(tvdbIDs) == 0 && len(imdbIDs) == 0 {
+		return nil, nil
+	}
+	lowerIMDb := make([]string, 0, len(imdbIDs))
+	for _, id := range imdbIDs {
+		if trimmed := strings.ToLower(strings.TrimSpace(id)); trimmed != "" {
+			lowerIMDb = append(lowerIMDb, trimmed)
+		}
+	}
+	if len(tmdbIDs) == 0 && len(tvdbIDs) == 0 && len(lowerIMDb) == 0 {
+		return nil, nil
+	}
+	return r.listRequests(ctx, requestSelectSQL()+`
+		WHERE media_type = $1
+		  AND provider = 'tmdb'
+		  AND outcome NOT IN ('declined', 'cancelled')
+		  AND (
+			(cardinality($2::int[]) > 0 AND tmdb_id = ANY($2))
+			OR (cardinality($3::int[]) > 0 AND tvdb_id = ANY($3))
+			OR (cardinality($4::text[]) > 0 AND imdb_id <> '' AND lower(imdb_id) = ANY($4))
+		  )
+		ORDER BY created_at ASC, id ASC
+	`, []any{mediaType, tmdbIDs, tvdbIDs, lowerIMDb})
 }
 
 func (r *Repository) ListProfileWatchlistRequests(ctx context.Context, userID int, profileID string) ([]*Request, error) {

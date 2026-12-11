@@ -138,6 +138,7 @@ var stricterFlags = func() []stricterFlag {
 		flag("request_settings", "requests_enabled", false, "requests"),
 		flag("request_settings", "global_auto_approval_enabled", false, "requests"),
 		flag("request_settings", "watchlist_requests", false, "requests"),
+		flag("request_settings", "show_requesters", false, "requests"),
 		// What users may report.
 		flag("issue_settings", columnEnabled, false, "issue reporting"),
 		// A child profile, and a profile's restrictions, never loosen.

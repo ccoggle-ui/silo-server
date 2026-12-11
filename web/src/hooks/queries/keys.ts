@@ -171,6 +171,8 @@ export const requestKeys = {
   search: (mediaType: string, query: string, page: number, viewerKey: string) =>
     ["requests", "search", viewerKey, mediaType, query, page] as const,
   detail: (mediaType: string, tmdbID: number) => ["requests", "detail", mediaType, tmdbID] as const,
+  itemRequesters: (id: string, viewerKey: string, libraryId?: number) =>
+    ["requests", "item-requesters", viewerKey, id, libraryId ?? "default"] as const,
   mine: (params: Record<string, unknown>) => ["requests", "mine", params] as const,
   one: (id: string) => ["requests", "one", id] as const,
   // Prefixes for refreshing every params variant at once.

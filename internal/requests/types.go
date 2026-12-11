@@ -208,8 +208,12 @@ type Settings struct {
 	// WatchlistRequests lets adding a title that is not in the library to a
 	// watchlist request it too. v2 only; the frozen v1 shape does not carry
 	// it, and a v1 settings write keeps the stored value.
-	WatchlistRequests bool      `json:"-"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	WatchlistRequests bool `json:"-"`
+	// ShowRequesters exposes which profiles requested or followed a title on
+	// its library page to non-admin viewers. v2 only; the frozen v1 shape does
+	// not carry it, and a v1 settings write keeps the stored value.
+	ShowRequesters bool      `json:"-"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 type FeatureStatus struct {

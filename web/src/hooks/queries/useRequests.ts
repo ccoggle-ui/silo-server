@@ -6,9 +6,9 @@ import {
   type Query,
 } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { V2ProblemError } from "@/api/v2/request";
+import { v2, V2ProblemError } from "@/api/v2/request";
+import type { components } from "@/api/v2/schema";
 import { t } from "@/i18n";
-import { v2 } from "@/api/v2/request";
 import {
   browseDiscoverV2,
   cancelMediaRequestV2,
@@ -218,6 +218,47 @@ export function useRequestMediaDetail(
     staleTime: REQUESTS_STALE_TIME,
     refetchInterval: (query) =>
       query.state.data?.request.download ? REQUEST_DOWNLOAD_REFETCH_INTERVAL : false,
+  });
+}
+
+export type CatalogItemRequester = components["schemas"]["CatalogItemRequester"];
+
+export async function fetchCatalogItemRequesters(
+  id: string,
+  libraryId?: number,
+  options?: Pick<RequestInit, "signal">,
+): Promise<CatalogItemRequester[]> {
+  const result = await v2("GET /api/v2/catalog/items/{id}/requesters", {
+    path: { id },
+    query: libraryId !== undefined ? { library_id: String(libraryId) } : undefined,
+    signal: options?.signal ?? undefined,
+  });
+  return result.items;
+}
+
+/**
+ * Profiles that requested or followed a library movie or series. Reads only
+ * when requests are enabled and the server advertises `requesters_supported`,
+ * and the item is a movie or series.
+ */
+export function useCatalogItemRequesters(
+  id: string | undefined,
+  options: { itemType?: string; libraryId?: number; enabled?: boolean } = {},
+) {
+  const isMovieOrSeries = options.itemType === "movie" || options.itemType === "series";
+  const canCheckStatus = Boolean(id) && isMovieOrSeries && (options.enabled ?? true);
+  const featureStatus = useRequestFeatureStatus({ enabled: canCheckStatus });
+  const supported =
+    featureStatus.data?.requesters_supported === true &&
+    featureStatus.data?.requests_enabled === true;
+  const { profile } = useCurrentProfile();
+  const viewerKey = profile?.id ?? "anon";
+  return useQuery({
+    queryKey: requestKeys.itemRequesters(id ?? "", viewerKey, options.libraryId),
+    queryFn: ({ signal }) => fetchCatalogItemRequesters(id!, options.libraryId, { signal }),
+    enabled: canCheckStatus && supported,
+    staleTime: REQUESTS_STALE_TIME,
+    retry: false,
   });
 }
 

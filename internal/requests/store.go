@@ -15,6 +15,10 @@ type Store interface {
 	// ListRequestedTMDB reports which of the TMDB IDs the viewer's profile
 	// made a request under for the media type, in any outcome.
 	ListRequestedTMDB(ctx context.Context, viewer Viewer, mediaType MediaType, tmdbIDs []int) (map[int]bool, error)
+	// ListRequestsByProviderIDs returns requests for mediaType matching any of
+	// the given TMDB, TVDB, or IMDb IDs, excluding declined and cancelled
+	// outcomes, ordered by creation time ascending.
+	ListRequestsByProviderIDs(ctx context.Context, mediaType MediaType, tmdbIDs, tvdbIDs []int, imdbIDs []string) ([]*Request, error)
 	// ListProfileWatchlistRequests returns the active requests a profile's
 	// watchlist made.
 	ListProfileWatchlistRequests(ctx context.Context, userID int, profileID string) ([]*Request, error)

@@ -1778,6 +1778,7 @@ func fixtureCases() []fixtureCase {
 	cases = append(cases, deviceLoginBindingFixtureCases()...)
 	cases = append(cases, adminDashboardLayoutFixtureCases()...)
 	cases = append(cases, catalogItemCollectionsFixtureCases()...)
+	cases = append(cases, catalogItemRequestersFixtureCases()...)
 	cases = append(cases, directConnectionsFixtureCases()...)
 	cases = append(cases, fixtureCase{name: "get_password_policy_ok", operationID: "getPasswordPolicy",
 		scenario: "The rules a new password must meet, before login: setup, signup and a password reset read them.",

@@ -51,6 +51,7 @@ interface DetailHeroProps {
   tagline?: string;
   scoreRow?: ReactNode;
   crewLine?: ReactNode;
+  requestedBy?: ReactNode;
   /** Shown where the overview goes, such as the episodes a multi-episode video plays. */
   parts?: ReactNode;
   variant?: "full" | "compact" | "episode" | "series" | "season";
@@ -90,6 +91,7 @@ export default function DetailHero({
   tagline,
   scoreRow,
   crewLine,
+  requestedBy,
   parts,
   variant = "full",
   shortHero = false,
@@ -355,6 +357,7 @@ export default function DetailHero({
                     )}
                   </div>
                 )}
+                {requestedBy}
               </div>
 
               {actions && (

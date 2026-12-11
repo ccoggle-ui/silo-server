@@ -58,6 +58,9 @@ type AdminRequestSettings struct {
 	// WatchlistRequests is optional on update so a client that predates it
 	// keeps the stored value; responses always carry it.
 	WatchlistRequests *bool `json:"watchlist_requests,omitempty" doc:"Adding a title that is not in the library to a watchlist also requests it; absent on update keeps the stored value" example:"true"`
+	// ShowRequesters is optional on update so a client that predates it
+	// keeps the stored value; responses always carry it.
+	ShowRequesters *bool `json:"show_requesters,omitempty" doc:"Show on each library title's page which profiles requested or followed it to non-admin viewers; absent on update keeps the stored value" example:"false"`
 }
 type AdminRequestSettingsOutput struct {
 	ETag string `header:"ETag"`
@@ -175,13 +178,14 @@ type AdminRequestCapabilitiesOutput struct {
 
 type AdminRequestCapabilitiesOutputBody struct {
 	Capability
-	Available            bool `json:"available"`
-	GuardedConfiguration bool `json:"guarded_configuration"`
-	Routing              bool `json:"routing" doc:"Whether request routing is available: the routing rules under /admin/request-routes and the Standard/Advanced routing mode under /admin/request-routing"`
-	RoutingSeriesStatus  bool `json:"routing_series_status" doc:"Whether series routing rules take series_statuses and exclude_series_statuses conditions. Send them only when true. With several API servers, add such conditions only once every server reports true: a server without them ignores them and routes as if the rule had none"`
-	DiscoverLayout       bool `json:"discover_layout" doc:"Whether the Requests Discover page's layout can be edited under /admin/request-discover"`
-	DiscoverListOrder    bool `json:"discover_list_order" doc:"Whether an mdblist Discover row takes list.order. Send it only when true"`
-	RequestPosters       bool `json:"request_posters" doc:"Whether admin request reads return poster_url, a path on this server that serves the request's TMDB poster (getAdminRequestPoster)"`
+	Available               bool `json:"available"`
+	GuardedConfiguration    bool `json:"guarded_configuration"`
+	Routing                 bool `json:"routing" doc:"Whether request routing is available: the routing rules under /admin/request-routes and the Standard/Advanced routing mode under /admin/request-routing"`
+	RoutingSeriesStatus     bool `json:"routing_series_status" doc:"Whether series routing rules take series_statuses and exclude_series_statuses conditions. Send them only when true. With several API servers, add such conditions only once every server reports true: a server without them ignores them and routes as if the rule had none"`
+	DiscoverLayout          bool `json:"discover_layout" doc:"Whether the Requests Discover page's layout can be edited under /admin/request-discover"`
+	DiscoverListOrder       bool `json:"discover_list_order" doc:"Whether an mdblist Discover row takes list.order. Send it only when true"`
+	RequestPosters          bool `json:"request_posters" doc:"Whether admin request reads return poster_url, a path on this server that serves the request's TMDB poster (getAdminRequestPoster)"`
+	ShowRequestersSupported bool `json:"show_requesters_supported" doc:"Whether admin request settings carry show_requesters to expose who requested a library title to non-admin viewers"`
 }
 
 func adminRequestViewer(ctx context.Context) mediarequests.Viewer {
@@ -230,6 +234,7 @@ func registerAdminRequests(reg *Registry) {
 		_, out.Body.DiscoverLayout = reg.deps.AdminRequests.(adminRequestDiscover)
 		out.Body.DiscoverListOrder = out.Body.DiscoverLayout
 		_, out.Body.RequestPosters = reg.requestPosters()
+		out.Body.ShowRequestersSupported = out.Body.Available
 		return out, nil
 	})
 	Register(reg, op(http.MethodGet, "/admin/requests", opListAdminRequests, false), func(ctx context.Context, in *AdminMediaRequestListInput) (*MediaRequestCollectionOutput, error) {
@@ -331,6 +336,7 @@ func (reg *Registry) listAdminRequests(ctx context.Context, cursors *Cursors, in
 }
 func adminSettingsOf(s mediarequests.Settings) AdminRequestSettings {
 	watchlist := s.WatchlistRequests
+	showRequesters := s.ShowRequesters
 	return AdminRequestSettings{
 		RequestsEnabled:           s.RequestsEnabled,
 		GlobalMaxRequests:         s.GlobalMaxRequests,
@@ -338,6 +344,7 @@ func adminSettingsOf(s mediarequests.Settings) AdminRequestSettings {
 		GlobalAutoApprovalEnabled: s.GlobalAutoApprovalEnabled,
 		ForceDualQuality:          s.ForceDualQuality,
 		WatchlistRequests:         &watchlist,
+		ShowRequesters:            &showRequesters,
 	}
 }
 
@@ -347,7 +354,11 @@ func (b AdminRequestSettings) domain(current mediarequests.Settings) mediareques
 	if b.WatchlistRequests != nil {
 		watchlist = *b.WatchlistRequests
 	}
-	return mediarequests.Settings{RequestsEnabled: b.RequestsEnabled, GlobalMaxRequests: b.GlobalMaxRequests, GlobalWindowDays: b.GlobalWindowDays, GlobalAutoApprovalEnabled: b.GlobalAutoApprovalEnabled, ForceDualQuality: b.ForceDualQuality, WatchlistRequests: watchlist}
+	showRequesters := current.ShowRequesters
+	if b.ShowRequesters != nil {
+		showRequesters = *b.ShowRequesters
+	}
+	return mediarequests.Settings{RequestsEnabled: b.RequestsEnabled, GlobalMaxRequests: b.GlobalMaxRequests, GlobalWindowDays: b.GlobalWindowDays, GlobalAutoApprovalEnabled: b.GlobalAutoApprovalEnabled, ForceDualQuality: b.ForceDualQuality, WatchlistRequests: watchlist, ShowRequesters: showRequesters}
 }
 func (reg *Registry) getAdminRequestSettings(ctx context.Context, _ *struct{}) (*AdminRequestSettingsOutput, error) {
 	s, p := reg.adminRequestService()

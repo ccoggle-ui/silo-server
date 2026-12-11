@@ -949,6 +949,33 @@ func (f *fakeStore) ListRequestedTMDB(_ context.Context, viewer Viewer, mediaTyp
 	return out, nil
 }
 
+func (f *fakeStore) ListRequestsByProviderIDs(_ context.Context, mediaType MediaType, tmdbIDs, tvdbIDs []int, imdbIDs []string) ([]*Request, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []*Request
+	for _, req := range f.requests {
+		if req.MediaType != mediaType || req.Outcome == OutcomeDeclined || req.Outcome == OutcomeCancelled {
+			continue
+		}
+		matched := slices.Contains(tmdbIDs, req.TMDBID) ||
+			(req.TVDBID != nil && slices.Contains(tvdbIDs, *req.TVDBID)) ||
+			(req.IMDbID != "" && slices.ContainsFunc(imdbIDs, func(id string) bool { return strings.EqualFold(id, req.IMDbID) }))
+		if matched {
+			out = append(out, req)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Request) int {
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			if a.CreatedAt.Before(b.CreatedAt) {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out, nil
+}
+
 func (f *fakeStore) ListProfileWatchlistRequests(_ context.Context, userID int, profileID string) ([]*Request, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

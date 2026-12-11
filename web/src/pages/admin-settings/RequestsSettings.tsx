@@ -35,6 +35,8 @@ interface GeneralDraft {
   force_dual_quality: boolean;
   /** Absent from servers without watchlist requests; the control hides. */
   watchlist_requests: boolean | undefined;
+  /** Absent from servers without show_requesters; the control hides. */
+  show_requesters: boolean | undefined;
 }
 
 function generalDraft(settings: RequestSettings): GeneralDraft {
@@ -45,6 +47,7 @@ function generalDraft(settings: RequestSettings): GeneralDraft {
     window_days: String(settings.global_window_days),
     force_dual_quality: settings.force_dual_quality,
     watchlist_requests: settings.watchlist_requests,
+    show_requesters: settings.show_requesters,
   };
 }
 
@@ -162,6 +165,7 @@ function RequestsSettingsContent({ routing }: { routing: boolean }) {
         global_window_days: windowDays ?? base.global_window_days,
         force_dual_quality: draft.force_dual_quality,
         watchlist_requests: draft.watchlist_requests,
+        show_requesters: draft.show_requesters,
         updated_at: base.updated_at,
         etag: base.etag,
       });
@@ -306,6 +310,16 @@ function RequestsSettingsContent({ routing }: { routing: boolean }) {
                     value={String(draft.watchlist_requests)}
                     onChange={(value) => editGeneral({ watchlist_requests: value === "true" })}
                     dirty={draft.watchlist_requests !== baseGeneral.watchlist_requests}
+                  />
+                ) : null}
+                {draft.show_requesters !== undefined ? (
+                  <SettingField
+                    label={t("web.admin.settings.requests.general.showRequesters")}
+                    type="toggle"
+                    description={t("web.admin.settings.requests.general.showRequestersDescription")}
+                    value={String(draft.show_requesters)}
+                    onChange={(value) => editGeneral({ show_requesters: value === "true" })}
+                    dirty={draft.show_requesters !== baseGeneral.show_requesters}
                   />
                 ) : null}
                 <SettingField

@@ -640,6 +640,7 @@ func registerCatalogItems(reg *Registry) {
 	registerCatalogLetters(reg)
 	registerCatalogBoxSets(reg)
 	registerCatalogItemCollections(reg)
+	registerCatalogItemRequesters(reg)
 	registerThemeSongs(reg)
 	cursors := NewCursors(reg.deps.CursorSecret)
 	// Browsing, audiobook groups and the query form answer 501

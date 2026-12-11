@@ -1,5 +1,5 @@
 {
-  "revision": "e4c71a296c2a0ebb2a1bb4ac60ea47b3a1b10c7287b3f49195a62b79cbaebb4e",
+  "revision": "4b878598a1157424990449938530d76b00020a0f4b5eeac6b4027f1ab113c074",
   "state": "available",
   "allowed": true,
   "requests_enabled": true,
@@ -11,5 +11,6 @@
   "watchlist_titles_supported": false,
   "watchlist_requests": false,
   "discover_rows_supported": true,
-  "remove_failed_supported": true
+  "remove_failed_supported": true,
+  "requesters_supported": true
 }

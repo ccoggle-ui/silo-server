@@ -152,7 +152,7 @@ func ResolveProviderAliasesOn(ctx context.Context, q rowQuerier, aliases []Provi
 					itemIDs[provider] = append(itemIDs[provider], id)
 				}
 			}
-			if identityProviderIDSetsContradict(itemType, titleIDs[key], itemIDs) {
+			if IdentityProviderIDSetsContradict(itemType, titleIDs[key], itemIDs) {
 				continue
 			}
 		}

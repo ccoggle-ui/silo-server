@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "profile_name": "Laura",
+      "avatar": "preset:avatar-1",
+      "avatar_url": "/profile-avatars/avatar-1.svg",
+      "is_viewer": true,
+      "role": "requester",
+      "at": "2026-01-02T03:04:05.678Z"
+    },
+    {
+      "profile_name": "Sam",
+      "avatar": "preset:avatar-3",
+      "is_viewer": false,
+      "role": "follower",
+      "at": "2026-01-02T04:04:05.678Z"
+    }
+  ]
+}

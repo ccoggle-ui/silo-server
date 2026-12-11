@@ -9063,6 +9063,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/catalog/items/{id}/requesters": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The profiles that requested or followed a library movie or series. Returns an empty list when requests are disabled or the item is not a movie or series. When show_requesters is off, only the viewing profile's own entry is returned unless the caller is an acting administrator. 404 when the item is missing or hidden from the viewer. */
+    get: operations["listCatalogItemRequesters"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/catalog/items/{id}/themes/{theme_id}/audio": {
     parameters: {
       query?: never;
@@ -25954,6 +25971,8 @@ export interface components {
       routing: boolean;
       /** @description Whether series routing rules take series_statuses and exclude_series_statuses conditions. Send them only when true. With several API servers, add such conditions only once every server reports true: a server without them ignores them and routes as if the rule had none */
       routing_series_status: boolean;
+      /** @description Whether admin request settings carry show_requesters to expose who requested a library title to non-admin viewers */
+      show_requesters_supported: boolean;
       /**
        * @description Support and configuration state, not health
        * @enum {string}
@@ -26401,6 +26420,11 @@ export interface components {
       /** Format: int64 */
       global_window_days: number;
       requests_enabled: boolean;
+      /**
+       * @description Show on each library title's page which profiles requested or followed it to non-admin viewers; absent on update keeps the stored value
+       * @example false
+       */
+      show_requesters?: boolean;
       /**
        * @description Adding a title that is not in the library to a watchlist also requests it; absent on update keeps the stored value
        * @example true
@@ -29881,6 +29905,44 @@ export interface components {
       /** @example H.265 */
       video_codec?: string;
     };
+    CatalogItemRequester: {
+      /**
+       * Format: date-time
+       * @description RFC 3339 instant in UTC with millisecond precision
+       * @example 2026-01-02T03:04:05.000Z
+       */
+      at: string;
+      /**
+       * @description Built-in avatar identifier; empty when the profile has no avatar or uses an uploaded image
+       * @example preset:avatar-1
+       */
+      avatar: string;
+      /**
+       * Format: uri-reference
+       * @description Avatar image URL for the viewer's own account when available; absent for other accounts and when none
+       * @example /profile-avatars/avatar-1.svg
+       */
+      avatar_url?: string;
+      /** @description Whether this entry belongs to the viewing profile */
+      is_viewer: boolean;
+      /**
+       * @description Display name of the requesting or following profile
+       * @example Alice
+       */
+      profile_name: string;
+      /**
+       * @description Whether the profile created the request or followed it
+       * @example requester
+       * @enum {string}
+       */
+      role: "requester" | "follower";
+    };
+    CatalogItemRequesterCollection: {
+      /** @description The page's items; empty, never null */
+      items: components["schemas"]["CatalogItemRequester"][];
+      /** @description Cursor state; absent for bounded unpaginated collections */
+      page?: components["schemas"]["PageInfo"];
+    };
     CatalogItemSortMetrics: {
       author?: string;
       /** Format: int64 */
@@ -33354,6 +33416,8 @@ export interface components {
       rating_restrictions_enforced: boolean;
       /** @description Whether removeFailedRequest is available: a requester can delete their own failed request that delivered nothing. */
       remove_failed_supported: boolean;
+      /** @description Whether listCatalogItemRequesters is available to list who requested or followed a library title. */
+      requesters_supported: boolean;
       requests_enabled: boolean;
       /** @description Opaque revision of this document */
       revision: string;
@@ -122781,6 +122845,118 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MangaFiles"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Not Acceptable */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  listCatalogItemRequesters: {
+    parameters: {
+      query?: {
+        /** @description The library the title is being viewed in, used for item visibility checks as on getCatalogItem */
+        library_id?: string;
+      };
+      header: {
+        /** @description The household profile acting for this request; it must belong to the authenticated account. */
+        "X-Profile-Id": string;
+        /** @description Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked */
+        "X-Profile-Token"?: string;
+      };
+      path: {
+        /** @description Content id of the movie or series */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CatalogItemRequesterCollection"];
         };
       };
       /** @description Bad Request */

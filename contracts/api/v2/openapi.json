@@ -25468,6 +25468,10 @@
             "description": "Whether series routing rules take series_statuses and exclude_series_statuses conditions. Send them only when true. With several API servers, add such conditions only once every server reports true: a server without them ignores them and routes as if the rule had none",
             "type": "boolean"
           },
+          "show_requesters_supported": {
+            "description": "Whether admin request settings carry show_requesters to expose who requested a library title to non-admin viewers",
+            "type": "boolean"
+          },
           "state": {
             "description": "Support and configuration state, not health",
             "enum": [
@@ -25487,6 +25491,7 @@
           "discover_layout",
           "discover_list_order",
           "request_posters",
+          "show_requesters_supported",
           "revision",
           "state",
           "allowed"
@@ -26660,6 +26665,13 @@
             "type": "integer"
           },
           "requests_enabled": {
+            "type": "boolean"
+          },
+          "show_requesters": {
+            "description": "Show on each library title's page which profiles requested or followed it to non-admin viewers; absent on update keeps the stored value",
+            "examples": [
+              false
+            ],
             "type": "boolean"
           },
           "watchlist_requests": {
@@ -35145,6 +35157,86 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "CatalogItemRequester": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "RFC 3339 instant in UTC with millisecond precision",
+            "examples": [
+              "2026-01-02T03:04:05.000Z"
+            ],
+            "format": "date-time",
+            "pattern": "^(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[2-9])-",
+            "patternDescription": "a non-zero RFC 3339 instant",
+            "type": "string"
+          },
+          "avatar": {
+            "description": "Built-in avatar identifier; empty when the profile has no avatar or uses an uploaded image",
+            "examples": [
+              "preset:avatar-1"
+            ],
+            "type": "string"
+          },
+          "avatar_url": {
+            "description": "Avatar image URL for the viewer's own account when available; absent for other accounts and when none",
+            "examples": [
+              "/profile-avatars/avatar-1.svg"
+            ],
+            "format": "uri-reference",
+            "type": "string"
+          },
+          "is_viewer": {
+            "description": "Whether this entry belongs to the viewing profile",
+            "type": "boolean"
+          },
+          "profile_name": {
+            "description": "Display name of the requesting or following profile",
+            "examples": [
+              "Alice"
+            ],
+            "type": "string"
+          },
+          "role": {
+            "description": "Whether the profile created the request or followed it",
+            "enum": [
+              "requester",
+              "follower"
+            ],
+            "examples": [
+              "requester"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "profile_name",
+          "avatar",
+          "is_viewer",
+          "role",
+          "at"
+        ],
+        "type": "object"
+      },
+      "CatalogItemRequesterCollection": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The page's items; empty, never null",
+            "items": {
+              "$ref": "#/components/schemas/CatalogItemRequester"
+            },
+            "type": "array"
+          },
+          "page": {
+            "$ref": "#/components/schemas/PageInfo",
+            "description": "Cursor state; absent for bounded unpaginated collections"
+          }
+        },
+        "required": [
+          "items"
+        ],
         "type": "object"
       },
       "CatalogItemSortMetrics": {
@@ -44031,6 +44123,10 @@
             "description": "Whether removeFailedRequest is available: a requester can delete their own failed request that delivered nothing.",
             "type": "boolean"
           },
+          "requesters_supported": {
+            "description": "Whether listCatalogItemRequesters is available to list who requested or followed a library title.",
+            "type": "boolean"
+          },
           "requests_enabled": {
             "type": "boolean"
           },
@@ -44071,6 +44167,7 @@
           "watchlist_requests",
           "discover_rows_supported",
           "remove_failed_supported",
+          "requesters_supported",
           "revision",
           "state",
           "allowed"
@@ -187951,6 +188048,176 @@
           }
         ],
         "summary": "The chapter files of a manga series, as file descriptors.",
+        "tags": [
+          "catalog"
+        ],
+        "x-silo-class": "profile_scoped",
+        "x-silo-service-backed": true
+      }
+    },
+    "/api/v2/catalog/items/{id}/requesters": {
+      "get": {
+        "operationId": "listCatalogItemRequesters",
+        "parameters": [
+          {
+            "description": "The household profile acting for this request; it must belong to the authenticated account.",
+            "in": "header",
+            "name": "X-Profile-Id",
+            "required": true,
+            "schema": {
+              "examples": [
+                "1"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked",
+            "in": "header",
+            "name": "X-Profile-Token",
+            "schema": {
+              "examples": [
+                "pvt_5f3a9c1e7b2d4e8fa0c6"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Content id of the movie or series",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Content id of the movie or series",
+              "examples": [
+                "movie:heat-1995"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The library the title is being viewed in, used for item visibility checks as on getCatalogItem",
+            "explode": false,
+            "in": "query",
+            "name": "library_id",
+            "schema": {
+              "description": "The library the title is being viewed in, used for item visibility checks as on getCatalogItem",
+              "examples": [
+                "1"
+              ],
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogItemRequesterCollection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "406": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Acceptable"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "The profiles that requested or followed a library movie or series. Returns an empty list when requests are disabled or the item is not a movie or series. When show_requesters is off, only the viewing profile's own entry is returned unless the caller is an acting administrator. 404 when the item is missing or hidden from the viewer.",
         "tags": [
           "catalog"
         ],

@@ -842,6 +842,7 @@
 ./internal/requests TestRecordSubmissionReplacesFailedTargetDatabase
 ./internal/requests TestWithdrawIgnoresFailedTargetsDatabase
 ./internal/requests TestUpdateTargetStatusLeavesFinishedTargetDatabase
+./internal/apiv2 TestCatalogItemRequestersVisibilityDB
 ./internal/downloads TestConcurrentArtifactCreatesCannotBypassQuotaDB
 ./internal/downloads TestParkedDownloadIsNotServedOrPreparedFromItsOldFileDB
 ./internal/downloads TestRegistrationRefusesAFileOfAnotherTitleDB

@@ -70,6 +70,7 @@ export async function putAdminRequestSettingsV2(
     global_window_days,
     global_auto_approval_enabled,
     force_dual_quality,
+    show_requesters,
     watchlist_requests,
   } = settings;
   let etag = "";
@@ -82,6 +83,7 @@ export async function putAdminRequestSettingsV2(
       global_auto_approval_enabled,
       force_dual_quality,
       // Sent only when read: a server without the setting keeps its own.
+      ...(show_requesters !== undefined && { show_requesters }),
       ...(watchlist_requests !== undefined && { watchlist_requests }),
     },
     onResponse: (r) => {

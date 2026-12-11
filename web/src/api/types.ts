@@ -2248,6 +2248,12 @@ export interface RequestSettings {
   global_auto_approval_enabled: boolean;
   force_dual_quality: boolean;
   /**
+   * Show on each library title's page which profiles requested or followed it to
+   * non-admin viewers. Absent from servers that predate it; left out of an
+   * update, the stored value is kept.
+   */
+  show_requesters?: boolean;
+  /**
    * Adding a title the library doesn't have to a watchlist also requests it.
    * Absent from servers that predate it; left out of an update, the stored
    * value is kept.
