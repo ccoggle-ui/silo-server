@@ -25,15 +25,17 @@ export function GrainwaveSourceOffer({ variant }: GrainwaveSourceOfferProps) {
         >
           Source code
         </a>
-        <span> · </span>
-        <a
-          href={UPSTREAM_SILO_SOURCE_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-foreground/80 hover:text-foreground underline underline-offset-4"
-        >
-          Upstream Silo
-        </a>
+        <span className="whitespace-nowrap">
+          <span> · </span>
+          <a
+            href={UPSTREAM_SILO_SOURCE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-foreground/80 hover:text-foreground underline underline-offset-4"
+          >
+            Upstream Silo
+          </a>
+        </span>
       </footer>
     );
   }
@@ -53,7 +55,7 @@ export function GrainwaveSourceOffer({ variant }: GrainwaveSourceOfferProps) {
             href={GRAINWAVE_WEB_SOURCE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-primary font-medium underline-offset-4 hover:underline"
+            className="text-primary font-medium underline underline-offset-4"
           >
             Grainwave web source (grainwave/main)
           </a>
@@ -61,7 +63,7 @@ export function GrainwaveSourceOffer({ variant }: GrainwaveSourceOfferProps) {
             href={UPSTREAM_SILO_SOURCE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-muted-foreground hover:text-foreground underline-offset-4 hover:underline"
+            className="text-muted-foreground hover:text-foreground underline underline-offset-4"
           >
             Upstream Silo project
           </a>
