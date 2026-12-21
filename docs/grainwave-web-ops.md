@@ -1,0 +1,94 @@
+# Grainwave Web Operations Guide
+
+This fork (`ccoggle-ui/silo-server`, branch `grainwave/main`) customizes Silo's embedded web client (`web/`) while leaving Silo's Go server untouched.
+
+## Rules
+
+1. **Pin both services together.** Never track `:latest` on Box D. `silo` runs the custom Grainwave image built from `grainwave/main`; `silo-transcode` runs the official `ghcr.io/silo-server/silo-server` image of the **same** Silo commit (tagged locally on Box D as `silo-server:official-<sha>`).
+2. **Never downgrade across DB migrations.** Never deploy a fork built on an older Silo commit than the database was last migrated by.
+3. **72-hour security lag rule.** If upstream Silo publishes a security fix and the fork cannot be merged, built, and verified within 72 hours, switch `silo` back to the official image of the fixed commit immediately. Live TV on the web disappears until the fork catches up; libraries, playback, plugins, and Android apps keep working.
+4. **AGPL §13 compliance.** Push `grainwave/main` to `ccoggle-ui/silo-server` before deploying any change to Box D so remote users can fetch the corresponding source linked from the sign-in page and Account Settings.
+
+## Updating to a New Upstream Silo Commit
+
+1. **Check the nightly merge trial** (`.github/workflows/grainwave-nightly-merge.yml`) or merge locally in `C:\Projects\SiloServer-grainwave`:
+   ```bash
+   git fetch origin
+   git merge --no-ff <target-silo-sha>
+   ```
+2. **Verify the web build:**
+   ```bash
+   pnpm --dir web install --frozen-lockfile
+   pnpm --dir web format:check
+   pnpm --dir web lint
+   pnpm --dir web build
+   pnpm --dir web budget:check
+   ```
+3. **Commit and push** `grainwave/main` to `fork` (`https://github.com/ccoggle-ui/silo-server.git`).
+4. **Pull the matching official image** onto Box D and pin it locally before building the fork:
+   ```bash
+   ssh ccoggle@192.168.0.17 '
+     docker pull ghcr.io/silo-server/silo-server:<tag-or-digest>
+     docker tag ghcr.io/silo-server/silo-server:<tag-or-digest> silo-server:official-<short-sha>
+   '
+   ```
+
+## Building the Custom Image (Windows -> Box B)
+
+Always stream `git -c core.autocrlf=false archive` to Box B (`remote-20`). Building from a Windows working tree converts `scripts/configure-intel-qsv-runtime.sh` to CRLF and fails Docker builds with `set: Illegal option -`.
+
+Read the official image's `BUILD_REVISION`, `BUILD_NUMBER`, and `BUILD_DATE` from `/api/v2/system/info` (or upstream commit/build metadata), then run:
+
+```powershell
+$rev = "<full-40-char-silo-sha>"
+$short = $rev.Substring(0, 8)
+$buildNum = "<official-build-number>"
+$buildDate = "<iso-utc-date>"
+$tag = "grainwave-silo:${short}-gw1"
+
+git -C C:\Projects\SiloServer-grainwave -c core.autocrlf=false archive --format=tar HEAD |
+  docker --context remote-20 build -t $tag `
+    --build-arg BUILD_REVISION=$rev `
+    --build-arg BUILD_DIRTY=false `
+    --build-arg BUILD_NUMBER=$buildNum `
+    --build-arg BUILD_DATE=$buildDate -
+```
+
+Stream the image from Box B to Box D:
+
+```powershell
+docker --context remote-20 save $tag | ssh ccoggle@192.168.0.17 docker load
+```
+
+## Deploying on Box D
+
+Always include **all three** compose files for `silo` (`docker-compose.yml`, `docker-compose.vaapi.yml`, `docker-compose.grainwave.yml`) so Intel QSV (`/dev/dri`) and the `grainwave-admin` network stay attached:
+
+```bash
+ssh ccoggle@192.168.0.17 '
+  cd /opt/silo
+  cp .env .env.bak-$(date +%Y%m%d%H%M)
+  sed -i "s|^SILO_IMAGE=.*|SILO_IMAGE=grainwave-silo:<short-sha>-gw1|" .env
+  sed -i "s|^SILO_TRANSCODE_IMAGE=.*|SILO_TRANSCODE_IMAGE=silo-server:official-<short-sha>|" .env
+  docker compose -f docker-compose.yml -f docker-compose.vaapi.yml -f docker-compose.grainwave.yml up -d silo
+  docker compose -f docker-compose.yml -f docker-compose.transcode.yml up -d silo-transcode
+'
+```
+
+Verify:
+- `curl -fsS http://192.168.0.17:8095/api/v2/system/info` (`server_version` matches `<short-sha>`)
+- `curl -fsS http://192.168.0.17:8084/api/v1/health` (`status: "ok"`)
+- `curl -fsS http://192.168.0.17:8097/System/Info/Public` (Jellyfin compat)
+- `curl -fsS https://silo.beaconops.io/livetv/healthz` (Live TV gateway)
+
+## Rollback to Official Silo Image
+
+Swap `SILO_IMAGE` back to the pinned official image of the same commit and recreate `silo` (leave `silo-transcode` untouched):
+
+```bash
+ssh ccoggle@192.168.0.17 '
+  cd /opt/silo
+  sed -i "s|^SILO_IMAGE=.*|SILO_IMAGE=silo-server:official-<short-sha>|" .env
+  docker compose -f docker-compose.yml -f docker-compose.vaapi.yml -f docker-compose.grainwave.yml up -d silo
+'
+```
