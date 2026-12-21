@@ -58,6 +58,7 @@ import {
   WatchPlaybackProvider,
 } from "@/playback/WatchPlaybackChrome";
 import { AudiobookPlaybackProvider } from "@/pages/audiobooks/player/audiobookPlaybackContext";
+import { LiveTvPlaybackProvider } from "@/grainwave/livetv/player/LiveTvPlaybackContext";
 import {
   buildLegacyBrowseCatalogHref,
   buildPersonalCatalogHref,
@@ -183,6 +184,7 @@ const WatchPartyHub = lazy(() => import("@/pages/watchtogether/WatchPartyHub"));
 const WatchPartyInvite = lazy(() => import("@/pages/watchtogether/WatchPartyInvite"));
 const WatchTogetherRoomPage = lazy(() => import("@/pages/watchtogether/WatchTogetherRoomPage"));
 const WatchRoute = lazy(importWatchRoute);
+const LiveTvRoutes = lazy(() => import("@/grainwave/livetv/LiveTvRoutes"));
 
 /**
  * Routes a browsing session reaches within the first few interactions. Home
@@ -842,6 +844,7 @@ function AppRoutes() {
                             element={<RecommendationsSection />}
                           />
                           <Route path="/calendar" element={<Calendar />} />
+                          <Route path="/tv/*" element={<LiveTvRoutes />} />
                           <Route path="/notifications" element={<Notifications />} />
                           <Route
                             path="/issues"
@@ -1041,25 +1044,27 @@ function AppShell() {
                 <DateTimeFormatProvider>
                   <WatchPlaybackProvider>
                     <AudiobookPlaybackProvider>
-                      <RealtimeEventsProvider>
-                        <PlaybackCapabilityPrewarmer />
-                        <RouteChunkPrewarmer />
-                        <BandwidthProbePrewarmer />
-                        <ArtworkCapabilityReader />
-                        <WebPushSubscriptionSync />
-                        <RealtimeEventChannels />
-                        <ScrollRestorationManager />
-                        <NavigationDirectionManager />
-                        <RouteAnnouncer />
-                        <QueryCacheManager />
-                        <AppChrome />
-                        <Suspense fallback={<RouteLoading />}>
-                          <Outlet />
-                        </Suspense>
-                        <WatchPlaybackHost />
-                        <WatchPlaybackBar />
-                        <Toaster />
-                      </RealtimeEventsProvider>
+                      <LiveTvPlaybackProvider>
+                        <RealtimeEventsProvider>
+                          <PlaybackCapabilityPrewarmer />
+                          <RouteChunkPrewarmer />
+                          <BandwidthProbePrewarmer />
+                          <ArtworkCapabilityReader />
+                          <WebPushSubscriptionSync />
+                          <RealtimeEventChannels />
+                          <ScrollRestorationManager />
+                          <NavigationDirectionManager />
+                          <RouteAnnouncer />
+                          <QueryCacheManager />
+                          <AppChrome />
+                          <Suspense fallback={<RouteLoading />}>
+                            <Outlet />
+                          </Suspense>
+                          <WatchPlaybackHost />
+                          <WatchPlaybackBar />
+                          <Toaster />
+                        </RealtimeEventsProvider>
+                      </LiveTvPlaybackProvider>
                     </AudiobookPlaybackProvider>
                   </WatchPlaybackProvider>
                 </DateTimeFormatProvider>

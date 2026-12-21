@@ -75,7 +75,9 @@ import {
   Puzzle,
   Send,
   Bell,
+  Tv,
 } from "lucide-react";
+import { useLiveTvAccess } from "@/grainwave/livetv/api/queries";
 import { useUICustomization } from "@/hooks/useUICustomization";
 import { menuItemKey } from "@/lib/uiCustomization";
 import { Direction } from "radix-ui";
@@ -260,6 +262,8 @@ export default function AppSidebar({ onNavigate, collapsed = false, swap }: AppS
   );
   const showRequestsNav =
     requestsEnabled && (!profileRequestsBlocked || (ownRequests.data?.length ?? 0) > 0);
+  const liveTvAccess = useLiveTvAccess();
+  const showLiveTvNav = liveTvAccess.allowed;
   const showIssuesNav = canReportIssues(useIssueStatus().data);
   // Optimistic while loading (the setting defaults to on, so hiding until the
   // capability resolves would flash); hidden when the admin kill switch is off
@@ -404,7 +408,8 @@ export default function AppSidebar({ onNavigate, collapsed = false, swap }: AppS
       }
     });
   }, [libraries, pinLabel, primaryMenu, t]);
-  const showDiscoverNav = primaryMenuLinks === null || showRequestsNav || showNotificationsNav;
+  const showDiscoverNav =
+    primaryMenuLinks === null || showLiveTvNav || showRequestsNav || showNotificationsNav;
 
   const catalogState = useMemo(
     () =>
@@ -873,6 +878,26 @@ export default function AppSidebar({ onNavigate, collapsed = false, swap }: AppS
                     </ViewTransitionLink>
                   </li>
                 ) : null}
+                {showLiveTvNav && (
+                  <li>
+                    <ViewTransitionLink
+                      to="/tv"
+                      onClick={onNavigate}
+                      className={navLinkClass("/tv")}
+                      aria-current={isActive("/tv") ? "page" : undefined}
+                    >
+                      {isActive("/tv") && (
+                        <span
+                          className="absolute start-0 top-1/2 h-[18px] w-[3px] -translate-y-1/2 rounded-e-sm"
+                          style={{ background: "var(--primary)" }}
+                        />
+                      )}
+                      <Tv className="h-[18px] w-[18px] shrink-0" />
+                      {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV entry kept outside upstream locale catalogs */}
+                      <SidebarLabel show={showLabels}>Live TV</SidebarLabel>
+                    </ViewTransitionLink>
+                  </li>
+                )}
                 {showRequestsNav && (
                   <li>
                     <ViewTransitionLink
