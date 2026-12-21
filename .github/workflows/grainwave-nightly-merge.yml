@@ -1,0 +1,90 @@
+name: Grainwave Nightly Upstream Merge Trial
+
+on:
+  schedule:
+    # 09:00 UTC daily (03:00/04:00 America/Chicago)
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  merge-and-build:
+    name: Trial merge upstream Silo main + build web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout grainwave/main
+        uses: actions/checkout@v4
+        with:
+          ref: grainwave/main
+          fetch-depth: 0
+
+      - name: Fetch upstream Silo main
+        run: |
+          git remote add upstream https://github.com/Silo-Server/silo-server.git
+          git fetch upstream main --no-tags
+          UPSTREAM_SHA=$(git rev-parse upstream/main)
+          BASE_SHA=$(git merge-base HEAD upstream/main)
+          AHEAD_COUNT=$(git rev-list --count "${BASE_SHA}..${UPSTREAM_SHA}")
+          echo "UPSTREAM_SHA=${UPSTREAM_SHA}" >> "$GITHUB_ENV"
+          echo "AHEAD_COUNT=${AHEAD_COUNT}" >> "$GITHUB_ENV"
+          echo "Upstream main is at ${UPSTREAM_SHA} (${AHEAD_COUNT} commits ahead of merge-base ${BASE_SHA})."
+
+      - name: Trial merge upstream/main (no push)
+        id: merge
+        run: |
+          git config user.name "Grainwave Merge Trial"
+          git config user.email "merge-trial@noreply.github.com"
+          set +e
+          git merge --no-commit --no-ff upstream/main > merge.log 2>&1
+          STATUS=$?
+          set -e
+          CONFLICTS=$(git diff --name-only --diff-filter=U || true)
+          API_PLAYER_CONFLICTS=$(echo "$CONFLICTS" | grep -E '^web/src/(api|player)/' || true)
+          {
+            echo "## Grainwave Nightly Upstream Merge Trial"
+            echo ""
+            echo "- **Branch:** \`grainwave/main\` (\`$(git rev-parse --short HEAD)\`)"
+            echo "- **Upstream \`Silo-Server/silo-server@main\`:** \`${UPSTREAM_SHA:0:9}\` (${AHEAD_COUNT} commits ahead)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$STATUS" -ne 0 ]; then
+            {
+              echo "- **Merge status:** CONFLICTS"
+              echo ""
+              echo "### Conflicting files"
+              echo '```'
+              echo "${CONFLICTS:-See merge log}"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$API_PLAYER_CONFLICTS" ]; then
+              echo "::error::Stop-rule conflict inside web/src/api/ or web/src/player/!"
+            fi
+            cat merge.log
+            exit 1
+          fi
+
+          git commit -m "chore: nightly trial merge of upstream main"
+          echo "- **Merge status:** Clean auto-merge" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web client and check bundle budget
+        working-directory: web
+        run: |
+          pnpm build
+          pnpm budget:check
+          echo "- **Web build + budget check:** PASS" >> "$GITHUB_STEP_SUMMARY"
