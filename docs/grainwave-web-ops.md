@@ -35,7 +35,11 @@ This fork (`ccoggle-ui/silo-server`, branch `grainwave/main`) customizes Silo's 
 
 ## Building the Custom Image (Windows -> Box B)
 
-Always stream `git -c core.autocrlf=false archive` to Box B (`remote-20`). Building from a Windows working tree converts `scripts/configure-intel-qsv-runtime.sh` to CRLF and fails Docker builds with `set: Illegal option -`.
+The official `ghcr.io/silo-server/silo-server` image is a **two-stage omnibus build**:
+1. Root `Dockerfile` builds the base image (`grainwave-silo:<short-sha>-gw1-base`).
+2. `omnibus/Dockerfile` layers s6-overlay, `PUID/PGID=911`, and the `/var/lib/silo -> /config/silo` symlink on top of the base image (`grainwave-silo:<short-sha>-gw1`). Deploying the base image alone fails startup against Box D's database (`artwork storage is recorded as "local|/config/silo/artwork"`).
+
+Always stream `git -c core.autocrlf=false archive` to Box B (`remote-20`) for both stages. Building from a Windows working tree converts shell scripts (`scripts/configure-intel-qsv-runtime.sh`, `omnibus/rootfs/...`) to CRLF and breaks Linux builds/boot.
 
 Read the official image's `BUILD_REVISION`, `BUILD_NUMBER`, and `BUILD_DATE` from `/api/v2/system/info` (or upstream commit/build metadata), then run:
 
@@ -44,20 +48,25 @@ $rev = "<full-40-char-silo-sha>"
 $short = $rev.Substring(0, 8)
 $buildNum = "<official-build-number>"
 $buildDate = "<iso-utc-date>"
-$tag = "grainwave-silo:${short}-gw1"
+$baseTag = "grainwave-silo:${short}-gw1-base"
+$omniTag = "grainwave-silo:${short}-gw1"
 
 git -C C:\Projects\SiloServer-grainwave -c core.autocrlf=false archive --format=tar HEAD |
-  docker --context remote-20 build -t $tag `
+  docker --context remote-20 build -t $baseTag `
     --build-arg BUILD_REVISION=$rev `
     --build-arg BUILD_DIRTY=false `
     --build-arg BUILD_NUMBER=$buildNum `
     --build-arg BUILD_DATE=$buildDate -
+
+git -C C:\Projects\SiloServer-grainwave -c core.autocrlf=false archive --format=tar HEAD:omnibus |
+  docker --context remote-20 build -t $omniTag `
+    --build-arg SILO_IMAGE=$baseTag -
 ```
 
-Stream the image from Box B to Box D:
+Stream the omnibus image from Box B to Box D:
 
 ```powershell
-docker --context remote-20 save $tag | ssh ccoggle@192.168.0.17 docker load
+docker --context remote-20 save $omniTag | ssh ccoggle@192.168.0.17 docker load
 ```
 
 ## Deploying on Box D
