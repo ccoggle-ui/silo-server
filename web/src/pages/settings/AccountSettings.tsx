@@ -22,6 +22,7 @@ import {
   refusedPasswordMember,
 } from "@/lib/newPassword";
 import { AccountSignInSection } from "./AccountSignInSection";
+import { GrainwaveSourceOffer } from "@/grainwave/GrainwaveSourceOffer";
 
 export default function AccountSettings() {
   const t = useT();
@@ -235,6 +236,8 @@ export default function AccountSettings() {
       </SettingsGroup>
 
       <AccountSignInSection />
+
+      <GrainwaveSourceOffer variant="settings" />
     </div>
   );
 }

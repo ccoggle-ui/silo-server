@@ -40,6 +40,7 @@ import {
 import { toast } from "sonner";
 import { useT, type MessageKey } from "@/i18n";
 import { hasArabicScript } from "@/lib/direction";
+import { GrainwaveSourceOffer } from "@/grainwave/GrainwaveSourceOffer";
 
 type DeviceLoginSession = V2Result<"POST /api/v2/auth/device/start">;
 // The phone sign-in status line: a catalog message, or an error's own text.
@@ -482,7 +483,7 @@ export default function Login() {
     : "/forgot-password";
 
   return (
-    <main className="auth-shell">
+    <main className="auth-shell flex-col gap-4">
       <AuthBackground />
       <AuthLanguagePicker />
       <h1 className="sr-only">{t("web.auth.login.heading", { server: serverName })}</h1>
@@ -774,6 +775,7 @@ export default function Login() {
           )}
         </CardContent>
       </Card>
+      <GrainwaveSourceOffer variant="footer" />
     </main>
   );
 }

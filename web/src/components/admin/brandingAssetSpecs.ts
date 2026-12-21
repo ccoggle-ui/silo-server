@@ -49,7 +49,7 @@ export const BRANDING_ASSET_SPECS: Record<BrandingAssetKind, BrandingAssetSpec> 
         px: WORDMARK_PX,
         size: megabytes(WORDMARK_MAX_BYTES),
       }),
-    defaultUrl: "/silo-wordmark-sidebar.png",
+    defaultUrl: "/grainwave-wordmark-sidebar.png",
     emptyCaption: "web.admin.common.brandingAssets.defaultCaption",
   },
   mark: {
@@ -60,7 +60,7 @@ export const BRANDING_ASSET_SPECS: Record<BrandingAssetKind, BrandingAssetSpec> 
         px: MARK_PX,
         size: megabytes(MARK_MAX_BYTES),
       }),
-    defaultUrl: "/silo-icon-1024.png",
+    defaultUrl: "/grainwave-icon-1024.png",
     emptyCaption: "web.admin.common.brandingAssets.defaultCaption",
   },
   favicon: {
