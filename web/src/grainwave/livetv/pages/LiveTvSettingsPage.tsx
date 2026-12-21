@@ -363,6 +363,7 @@ export function LiveTvSettingsPage() {
               type="button"
               disabled={!normalizedInput || isOriginBlocked}
               onClick={handleSaveUrl}
+              className="disabled:border-border disabled:bg-muted/60 disabled:text-foreground disabled:border disabled:opacity-45 disabled:shadow-none"
             >
               <Save className="size-4" aria-hidden="true" />
               Save URL

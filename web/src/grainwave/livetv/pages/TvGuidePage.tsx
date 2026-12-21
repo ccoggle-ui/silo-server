@@ -218,37 +218,71 @@ function compareChannels(a: ChannelDto, b: ChannelDto): number {
   return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 }
 
-function getGenreCardStyle(categories: readonly string[] | null | undefined): string {
-  const joined = (categories ?? []).join(" ").toLowerCase();
-  if (!joined) {
-    return "border-s-border bg-muted/65 hover:bg-accent/75";
+function matchGenreStyle(text: string, includeGeneralEntertainment: boolean): string | null {
+  if (!text) {
+    return null;
   }
   if (
-    /\b(sport|sports|football|basketball|baseball|soccer|hockey|tennis|golf|racing|motorsport|mma|boxing|ufc|nfl|nba|mlb|nhl)\b/.test(
-      joined,
+    /\b(sport|sports|football|basketball|baseball|soccer|hockey|tennis|golf|racing|motorsport|mma|boxing|ufc|nfl|nba|mlb|nhl|ncaa|espn|fs1|fs2|nascar|wwe|mls|pga|premier league)\b/.test(
+      text,
     )
   ) {
-    return "border-s-emerald-500/80 bg-emerald-500/10 hover:bg-emerald-500/18";
+    return "border-s-emerald-400/90 bg-emerald-500/10 hover:bg-emerald-500/18";
   }
-  if (/\b(news|politics|business|weather|current affairs|finance)\b/.test(joined)) {
-    return "border-s-sky-500/80 bg-sky-500/10 hover:bg-sky-500/18";
+  if (
+    /\b(news|politics|business|weather|current affairs|finance|cnn|msnbc|cnbc|bloomberg|briefing|tonight|journal|newshour|headline)\b/.test(
+      text,
+    )
+  ) {
+    return "border-s-sky-400/90 bg-sky-500/10 hover:bg-sky-500/18";
   }
-  if (/\b(movie|movies|film|cinema)\b/.test(joined)) {
-    return "border-s-violet-500/80 bg-violet-500/10 hover:bg-violet-500/18";
+  if (/\b(movie|movies|film|films|cinema|hbo|showtime|starz|cinemax|tcm|fxm)\b/.test(text)) {
+    return "border-s-violet-400/90 bg-violet-500/10 hover:bg-violet-500/18";
   }
-  if (/\b(kids|children|family|animation|animated|cartoon)\b/.test(joined)) {
-    return "border-s-amber-500/80 bg-amber-500/10 hover:bg-amber-500/18";
+  if (
+    /\b(kids|children|family|animation|animated|cartoon|disney|nick|nickelodeon|boomerang|toons|sesame|bluey|spongebob)\b/.test(
+      text,
+    )
+  ) {
+    return "border-s-amber-400/90 bg-amber-500/10 hover:bg-amber-500/18";
   }
-  if (/\b(documentary|nature|history|science|education|travel|wildlife)\b/.test(joined)) {
-    return "border-s-teal-500/80 bg-teal-500/10 hover:bg-teal-500/18";
+  if (
+    /\b(documentary|docuseries|nature|history|science|education|travel|wildlife|discovery|nat geo|national geographic|animal planet|smithsonian|nova|frontline)\b/.test(
+      text,
+    )
+  ) {
+    return "border-s-teal-400/90 bg-teal-500/10 hover:bg-teal-500/18";
   }
-  if (/\b(music|concert|arts|opera)\b/.test(joined)) {
-    return "border-s-rose-500/80 bg-rose-500/10 hover:bg-rose-500/18";
+  if (/\b(music|concert|arts|opera|mtv|vh1|cmt)\b/.test(text)) {
+    return "border-s-rose-400/90 bg-rose-500/10 hover:bg-rose-500/18";
   }
-  if (/\b(comedy|drama|sitcom|series|entertainment|reality|thriller|crime|sci-fi)\b/.test(joined)) {
-    return "border-s-indigo-400/80 bg-indigo-500/10 hover:bg-indigo-500/18";
+  if (
+    includeGeneralEntertainment &&
+    /\b(comedy|drama|sitcom|series|entertainment|reality|thriller|crime|sci-fi)\b/.test(text)
+  ) {
+    return "border-s-indigo-400/90 bg-indigo-500/10 hover:bg-indigo-500/18";
   }
-  return "border-s-border bg-muted/65 hover:bg-accent/75";
+  return null;
+}
+
+function getGenreCardStyle(
+  categories: readonly string[] | null | undefined,
+  programmeTitle?: string | null,
+  channelName?: string | null,
+): string {
+  const categoryText = (categories ?? []).join(" ").toLowerCase();
+  const categoryMatch = matchGenreStyle(categoryText, true);
+  if (categoryMatch) {
+    return categoryMatch;
+  }
+
+  const fallbackText = `${programmeTitle ?? ""} ${channelName ?? ""}`.toLowerCase();
+  const fallbackMatch = matchGenreStyle(fallbackText, false);
+  if (fallbackMatch) {
+    return fallbackMatch;
+  }
+
+  return "border-s-border/90 bg-muted/55 hover:bg-accent/70";
 }
 
 function getLocalMidnightMs(referenceMs: number, dayOffset = 0): number {
@@ -363,10 +397,16 @@ export function TvGuidePage() {
     [channelsQuery.data?.channels],
   );
 
-  const sortedGroups = useMemo(() => {
+  const visibleGroups = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const channel of allChannels) {
+      counts.set(channel.groupId, (counts.get(channel.groupId) ?? 0) + 1);
+    }
     const groups = channelsQuery.data?.groups ?? [];
-    return [...groups].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
-  }, [channelsQuery.data?.groups]);
+    return [...groups]
+      .filter((group) => (counts.get(group.id) ?? 0) > 0)
+      .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  }, [allChannels, channelsQuery.data?.groups]);
 
   const favoriteIds = useMemo(
     () => new Set(favoritesQuery.data?.channelIds ?? []),
@@ -446,7 +486,7 @@ export function TvGuidePage() {
         return;
       }
       const offsetPx = ((targetMs - startMs) / 3_600_000) * HOUR_WIDTH_PX;
-      const leadInPx = 120;
+      const leadInPx = window.innerWidth >= 640 ? 52 : 20;
       container.scrollTo({
         left: Math.max(0, offsetPx - leadInPx),
         behavior,
@@ -510,7 +550,7 @@ export function TvGuidePage() {
       }
       const leftPx = ((startMs - windowStartMs) / 3_600_000) * HOUR_WIDTH_PX;
       const rightPx = ((endMs - windowStartMs) / 3_600_000) * HOUR_WIDTH_PX;
-      const channelColWidth = window.innerWidth >= 768 ? 196 : 128;
+      const channelColWidth = window.innerWidth >= 768 ? 196 : window.innerWidth >= 640 ? 148 : 76;
       const visibleTimelineWidth = Math.max(160, container.clientWidth - channelColWidth);
       const currentLeft = container.scrollLeft;
       const currentRight = currentLeft + visibleTimelineWidth;
@@ -709,7 +749,7 @@ export function TvGuidePage() {
             <SelectContent position="popper">
               <SelectItem value="all">All Channels</SelectItem>
               <SelectItem value="favorites">Favorites</SelectItem>
-              {sortedGroups.map((group) => (
+              {visibleGroups.map((group) => (
                 <SelectItem key={group.id} value={String(group.id)}>
                   {group.name}
                 </SelectItem>
@@ -852,7 +892,7 @@ export function TvGuidePage() {
           tabIndex={0}
           onKeyDown={handleGridKeyDown}
           aria-label="TV Guide schedule grid"
-          className="border-border/80 bg-card/60 focus-visible:ring-ring/50 relative h-[calc(100dvh-16.5rem)] min-h-[26rem] w-full overflow-auto rounded-2xl border [--guide-channel-col:128px] focus-visible:ring-[2px] focus-visible:outline-none md:[--guide-channel-col:196px]"
+          className="border-border/80 bg-card/60 focus-visible:ring-ring/50 relative h-[calc(100dvh-16.5rem)] min-h-[26rem] w-full overflow-auto rounded-2xl border [--guide-channel-col:76px] focus-visible:ring-[2px] focus-visible:outline-none sm:[--guide-channel-col:148px] md:[--guide-channel-col:196px]"
         >
           <div
             className="relative"
@@ -860,9 +900,10 @@ export function TvGuidePage() {
           >
             {/* Sticky top time ruler */}
             <div className="border-border bg-card/95 sticky top-0 z-30 flex border-b backdrop-blur-md">
-              <div className="border-border bg-card sticky start-0 z-40 flex h-10 w-(--guide-channel-col) shrink-0 items-center justify-between border-e px-2.5 md:px-3">
-                <span className="text-muted-foreground truncate text-xs font-semibold">
-                  Channels
+              <div className="border-border bg-card sticky start-0 z-40 flex h-12 w-(--guide-channel-col) shrink-0 items-center justify-between border-e px-2 sm:px-2.5 md:px-3">
+                <span className="text-muted-foreground truncate text-[0.6875rem] font-semibold sm:text-xs">
+                  <span className="sm:hidden">Ch</span>
+                  <span className="hidden sm:inline">Channels</span>
                 </span>
                 <span className="text-muted-foreground/80 font-mono text-[0.6875rem] tabular-nums">
                   {filteredChannels.length}
@@ -871,36 +912,45 @@ export function TvGuidePage() {
 
               <div
                 dir="ltr"
-                className="relative h-10 shrink-0 select-none"
+                className="relative h-12 shrink-0 select-none"
                 style={{ width: `${TIMELINE_WIDTH_PX}px` }}
               >
-                {timeTicks.map((tick) => (
-                  <div
-                    key={tick.offsetPx}
-                    className="border-border/60 absolute top-0 bottom-0 flex items-center border-s ps-2"
-                    style={{ left: `${tick.offsetPx}px`, width: `${HALF_HOUR_WIDTH_PX}px` }}
-                  >
-                    <span
-                      className={cn(
-                        "truncate text-xs tabular-nums",
-                        tick.isHour
-                          ? "text-foreground/90 font-semibold"
-                          : "text-muted-foreground font-normal",
-                      )}
+                {timeTicks.map((tick) => {
+                  const isNearNow =
+                    isNowInWindow &&
+                    (Math.abs(tick.offsetPx - nowOffsetPx) < 44 ||
+                      (nowOffsetPx >= tick.offsetPx - 24 && nowOffsetPx <= tick.offsetPx + 68));
+                  return (
+                    <div
+                      key={tick.offsetPx}
+                      className="border-border/60 absolute top-0 bottom-0 flex items-end border-s ps-2 pb-1.5"
+                      style={{ left: `${tick.offsetPx}px`, width: `${HALF_HOUR_WIDTH_PX}px` }}
                     >
-                      {tick.label}
-                    </span>
-                  </div>
-                ))}
+                      <span
+                        aria-hidden={isNearNow || undefined}
+                        className={cn(
+                          "truncate text-xs tabular-nums transition-opacity",
+                          tick.isHour
+                            ? "text-foreground/90 font-semibold"
+                            : "text-muted-foreground font-normal",
+                          isNearNow && "opacity-0",
+                        )}
+                      >
+                        {tick.label}
+                      </span>
+                    </div>
+                  );
+                })}
 
                 {isNowInWindow ? (
                   <div
-                    className="pointer-events-none absolute top-0 bottom-0 z-10 -translate-x-1/2"
+                    className="pointer-events-none absolute top-0 bottom-0 z-10 flex -translate-x-1/2 flex-col items-center"
                     style={{ left: `${nowOffsetPx}px` }}
                   >
-                    <span className="bg-destructive-fill text-destructive-foreground mt-1 block rounded-full px-1.5 py-0.5 text-[0.625rem] font-bold tracking-wide uppercase shadow-xs">
+                    <span className="bg-destructive-fill text-destructive-foreground mt-1 rounded-full px-1.5 py-0.5 text-[0.5625rem] leading-none font-bold tracking-wider uppercase shadow-xs">
                       Now
                     </span>
+                    <span className="mt-0.5 w-0.5 flex-1 bg-red-500/60" aria-hidden="true" />
                   </div>
                 ) : null}
               </div>
@@ -911,7 +961,7 @@ export function TvGuidePage() {
               {isNowInWindow ? (
                 <div
                   aria-hidden="true"
-                  className="bg-destructive pointer-events-none absolute top-0 bottom-0 z-20 w-0.5 shadow-[0_0_8px_rgba(239,68,68,0.65)]"
+                  className="pointer-events-none absolute top-0 bottom-0 z-0 w-0.5 bg-red-500/45"
                   style={{ insetInlineStart: `calc(var(--guide-channel-col) + ${nowOffsetPx}px)` }}
                 />
               ) : null}
@@ -930,7 +980,7 @@ export function TvGuidePage() {
                 return (
                   <div
                     key={channel.id}
-                    className="absolute start-0 top-0 flex w-full"
+                    className="absolute start-0 top-0 z-1 flex w-full"
                     style={{
                       height: `${ROW_HEIGHT_PX}px`,
                       transform: `translateY(${virtualRow.start}px)`,
@@ -939,7 +989,7 @@ export function TvGuidePage() {
                     {/* Sticky left channel cell */}
                     <div
                       className={cn(
-                        "border-border/70 bg-card sticky start-0 z-25 flex h-full w-(--guide-channel-col) shrink-0 items-center gap-1.5 border-e border-b px-2 md:gap-2 md:px-2.5",
+                        "border-border/70 bg-card sticky start-0 z-25 flex h-full w-(--guide-channel-col) shrink-0 items-center justify-center gap-1 border-e border-b px-1.5 sm:justify-start sm:gap-1.5 sm:px-2 md:gap-2 md:px-2.5",
                         isRowFocused && "bg-accent/90",
                       )}
                     >
@@ -963,17 +1013,22 @@ export function TvGuidePage() {
                       <button
                         type="button"
                         onClick={() => handleWatchChannel(channel.id)}
-                        title={`Watch ${channel.name}`}
-                        className="hover:bg-accent/70 focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-start transition-colors focus-visible:ring-[2px] focus-visible:outline-none"
+                        title={channel.name}
+                        aria-label={`Watch ${channel.number != null ? `Channel ${channel.number} ` : ""}${channel.name}`}
+                        className="hover:bg-accent/70 focus-visible:ring-ring/50 flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg p-1 text-center transition-colors focus-visible:ring-[2px] focus-visible:outline-none sm:flex-row sm:justify-start sm:gap-2 sm:text-start"
                       >
                         <ChannelLogo baseUrl={baseUrl} channel={channel} size="sm" />
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 sm:flex-1">
                           {channel.number != null ? (
-                            <span className="text-muted-foreground block font-mono text-[0.6875rem] leading-tight font-semibold tabular-nums">
+                            <span className="text-muted-foreground block text-[0.6875rem] leading-tight font-semibold tabular-nums">
                               {channel.number}
                             </span>
-                          ) : null}
-                          <span className="text-foreground block truncate text-xs leading-tight font-medium">
+                          ) : (
+                            <span className="text-muted-foreground block max-w-[60px] truncate text-[0.625rem] leading-tight font-medium sm:hidden">
+                              {channel.name}
+                            </span>
+                          )}
+                          <span className="text-foreground hidden truncate text-xs leading-tight font-medium sm:block">
                             {channel.name}
                           </span>
                         </div>
@@ -1016,7 +1071,11 @@ export function TvGuidePage() {
                           const isFocused =
                             isRowFocused && clampedFocus?.programmeIndex === progIndex;
                           const hasReminder = reminderProgrammeIds.has(programme.id);
-                          const genreClasses = getGenreCardStyle(programme.category ?? []);
+                          const genreClasses = getGenreCardStyle(
+                            programme.category ?? [],
+                            programme.title,
+                            channel.name,
+                          );
 
                           return (
                             <button
@@ -1032,7 +1091,7 @@ export function TvGuidePage() {
                                 setSheetSelection({ channel, programme });
                               }}
                               className={cn(
-                                "border-border/50 absolute top-1 bottom-1 flex flex-col justify-between overflow-hidden rounded-lg border border-s-[3px] px-2 py-1.5 text-start transition-colors focus-visible:outline-none",
+                                "border-border/50 absolute top-1 bottom-1 block overflow-clip rounded-lg border border-s-[3px] px-2 py-1.5 text-start transition-colors focus-visible:outline-none",
                                 genreClasses,
                                 isAiring && "ring-primary/35 ring-1 ring-inset",
                                 isFocused && "ring-primary z-10 ring-2 ring-inset",
@@ -1042,48 +1101,50 @@ export function TvGuidePage() {
                                 width: `${widthPx}px`,
                               }}
                             >
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                <span className="text-foreground truncate text-xs leading-tight font-semibold">
-                                  {programme.title}
-                                </span>
-                                {hasReminder ? (
-                                  <BellRing
-                                    className="text-primary size-3 shrink-0"
-                                    aria-label="Reminder set"
-                                  />
-                                ) : null}
-                              </div>
-
-                              {widthPx >= 72 ? (
-                                <div className="flex min-w-0 items-center justify-between gap-1.5">
-                                  <span className="text-muted-foreground truncate text-[0.6875rem] tabular-nums">
-                                    {TIME_FORMATTER.format(new Date(rawStartMs))}
+                              <div className="sticky start-[calc(var(--guide-channel-col)+6px)] z-10 inline-flex h-full max-w-[min(100%,calc(100vw-var(--guide-channel-col)-2.5rem))] min-w-0 flex-col justify-between gap-0.5">
+                                <div className="flex min-w-0 items-center gap-1.5">
+                                  <span className="text-foreground truncate text-xs leading-tight font-semibold">
+                                    {programme.title}
                                   </span>
-
-                                  {widthPx >= 112 ? (
-                                    <div className="flex shrink-0 items-center gap-1">
-                                      {programme.isLive ? (
-                                        <Badge
-                                          variant="destructive"
-                                          className="h-4 px-1 py-0 text-[0.625rem]"
-                                        >
-                                          LIVE
-                                        </Badge>
-                                      ) : null}
-                                      {programme.isNew ? (
-                                        <Badge className="bg-info/20 text-info-label border-info/30 h-4 border px-1 py-0 text-[0.625rem]">
-                                          NEW
-                                        </Badge>
-                                      ) : null}
-                                      {programme.isPremiere ? (
-                                        <Badge className="bg-warning/20 text-warning-label border-warning/30 h-4 border px-1 py-0 text-[0.625rem]">
-                                          PREMIERE
-                                        </Badge>
-                                      ) : null}
-                                    </div>
+                                  {hasReminder ? (
+                                    <BellRing
+                                      className="text-primary size-3 shrink-0"
+                                      aria-label="Reminder set"
+                                    />
                                   ) : null}
                                 </div>
-                              ) : null}
+
+                                {widthPx >= 72 ? (
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <span className="text-foreground/75 shrink-0 text-[0.6875rem] tabular-nums">
+                                      {TIME_FORMATTER.format(new Date(rawStartMs))}
+                                    </span>
+
+                                    {widthPx >= 112 ? (
+                                      <div className="flex shrink-0 items-center gap-1">
+                                        {programme.isLive ? (
+                                          <Badge
+                                            variant="destructive"
+                                            className="h-4 px-1 py-0 text-[0.625rem]"
+                                          >
+                                            LIVE
+                                          </Badge>
+                                        ) : null}
+                                        {programme.isNew ? (
+                                          <Badge className="bg-info/20 text-info-label border-info/30 h-4 border px-1 py-0 text-[0.625rem]">
+                                            NEW
+                                          </Badge>
+                                        ) : null}
+                                        {programme.isPremiere ? (
+                                          <Badge className="bg-warning/20 text-warning-label border-warning/30 h-4 border px-1 py-0 text-[0.625rem]">
+                                            PREMIERE
+                                          </Badge>
+                                        ) : null}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                ) : null}
+                              </div>
                             </button>
                           );
                         })

@@ -123,15 +123,20 @@ export function ProgrammeSheet({
   const endMs = programme ? Date.parse(programme.end) : Number.NaN;
   const hasValidWindow = Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs;
 
-  const isAiringNow = hasValidWindow && nowMs >= startMs && nowMs < endMs;
+  const isPast = hasValidWindow && endMs <= nowMs;
+  const isLive = hasValidWindow && startMs <= nowMs && nowMs < endMs;
   const isFuture = hasValidWindow && startMs > nowMs;
-  const isEnded = hasValidWindow && endMs <= nowMs;
 
-  const progressPct = isAiringNow
+  const progressPct = isLive
     ? Math.min(100, Math.max(0, ((nowMs - startMs) / (endMs - startMs)) * 100))
     : 0;
-  const remainingMinutes = isAiringNow ? Math.max(1, Math.ceil((endMs - nowMs) / 60_000)) : 0;
+  const remainingMinutes = isLive ? Math.max(1, Math.ceil((endMs - nowMs) / 60_000)) : 0;
   const durationMinutes = hasValidWindow ? (endMs - startMs) / 60_000 : 0;
+  const airDateLabel = hasValidWindow ? formatDayPrefix(new Date(startMs), nowDate) : null;
+  const timeRangeLabel = hasValidWindow
+    ? `${TIME_FORMATTER.format(new Date(startMs))} – ${TIME_FORMATTER.format(new Date(endMs))}`
+    : null;
+  const statusLabel = isLive ? "Airing Now" : isFuture ? "Upcoming" : isPast ? "Ended" : null;
 
   const hasReminder = Boolean(
     programme && reminders.some((item) => item.kind === "programme" && item.refId === programme.id),
@@ -155,7 +160,7 @@ export function ProgrammeSheet({
   };
 
   const handleRecord = async () => {
-    if (!channel || !programme) {
+    if (!channel || !programme || isPast) {
       return;
     }
     setRecordingErrorState(null);
@@ -177,7 +182,7 @@ export function ProgrammeSheet({
   };
 
   const handleToggleReminder = async () => {
-    if (!channel || !programme) {
+    if (!channel || !programme || isPast || isLive) {
       return;
     }
     const wasSet = hasReminder;
@@ -234,10 +239,21 @@ export function ProgrammeSheet({
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                {programme.isLive || isAiringNow ? (
+                {isLive ? (
                   <Badge variant="destructive" className="gap-1 px-2 py-0.5 text-[0.6875rem]">
                     <CircleDot className="size-3" aria-hidden="true" />
                     LIVE
+                  </Badge>
+                ) : isPast ? (
+                  <Badge
+                    variant="secondary"
+                    className="border-border/70 bg-muted text-muted-foreground border px-2 py-0.5 text-[0.6875rem]"
+                  >
+                    ENDED
+                  </Badge>
+                ) : isFuture ? (
+                  <Badge className="bg-info/18 text-info-label border-info/30 border px-2 py-0.5 text-[0.6875rem]">
+                    UPCOMING
                   </Badge>
                 ) : null}
                 {programme.isNew ? (
@@ -265,7 +281,7 @@ export function ProgrammeSheet({
             </SheetHeader>
 
             <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-              {isAiringNow ? (
+              {isLive ? (
                 <div className="border-border/70 bg-card/80 space-y-2 rounded-xl border p-3.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-foreground font-medium">Currently airing</span>
@@ -281,6 +297,64 @@ export function ProgrammeSheet({
                   </div>
                 </div>
               ) : null}
+
+              <dl className="border-border/70 bg-card/70 grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border p-3.5 text-xs">
+                {statusLabel ? (
+                  <div className="space-y-1">
+                    <dt className="text-muted-foreground font-medium">Status</dt>
+                    <dd>
+                      {isLive ? (
+                        <Badge variant="destructive" className="gap-1 px-1.5 py-0 text-[0.6875rem]">
+                          <CircleDot className="size-2.5" aria-hidden="true" />
+                          {statusLabel}
+                        </Badge>
+                      ) : isFuture ? (
+                        <Badge className="bg-info/18 text-info-label border-info/30 border px-1.5 py-0 text-[0.6875rem]">
+                          {statusLabel}
+                        </Badge>
+                      ) : (
+                        <Badge
+                          variant="secondary"
+                          className="border-border/70 bg-muted text-muted-foreground border px-1.5 py-0 text-[0.6875rem]"
+                        >
+                          {statusLabel}
+                        </Badge>
+                      )}
+                    </dd>
+                  </div>
+                ) : null}
+
+                {airDateLabel ? (
+                  <div className="space-y-1">
+                    <dt className="text-muted-foreground font-medium">Air Date</dt>
+                    <dd className="text-foreground font-medium">{airDateLabel}</dd>
+                  </div>
+                ) : null}
+
+                {timeRangeLabel ? (
+                  <div className="space-y-1">
+                    <dt className="text-muted-foreground font-medium">Broadcast Time</dt>
+                    <dd className="text-foreground font-medium tabular-nums">{timeRangeLabel}</dd>
+                  </div>
+                ) : null}
+
+                {hasValidWindow ? (
+                  <div className="space-y-1">
+                    <dt className="text-muted-foreground font-medium">Duration</dt>
+                    <dd className="text-foreground font-medium tabular-nums">
+                      {formatDuration(durationMinutes)}
+                    </dd>
+                  </div>
+                ) : null}
+
+                <div className="col-span-2 min-w-0 space-y-1">
+                  <dt className="text-muted-foreground font-medium">Channel</dt>
+                  <dd className="text-foreground truncate font-medium tabular-nums">
+                    {channel.number != null ? `Ch ${channel.number} · ` : ""}
+                    {channel.name}
+                  </dd>
+                </div>
+              </dl>
 
               {categories.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
@@ -319,46 +393,70 @@ export function ProgrammeSheet({
             <div className="border-border/70 bg-background/95 mt-auto flex flex-col gap-2.5 border-t px-5 py-4">
               <Button type="button" size="lg" className="w-full" onClick={handleWatch}>
                 <Play className="size-4 fill-current" aria-hidden="true" />
-                {isFuture ? "Watch Channel Now" : "Watch Live"}
+                {isLive ? "Watch Live" : "Watch Channel Live"}
               </Button>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <Button
                   type="button"
                   variant={isRecorded ? "secondary" : "outline"}
-                  disabled={!baseUrl || scheduleRecording.isPending || isEnded}
+                  disabled={!baseUrl || scheduleRecording.isPending || isPast}
                   onClick={() => void handleRecord()}
-                  className={cn(isRecorded && "border-success/40 bg-success/15 text-success-label")}
+                  className={cn(
+                    isRecorded && "border-success/40 bg-success/15 text-success-label",
+                    isPast &&
+                      "disabled:border-border/70 disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-65",
+                  )}
                 >
                   {scheduleRecording.isPending ? (
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                   ) : isRecorded ? (
                     <Check className="size-4" aria-hidden="true" />
                   ) : (
-                    <CircleDot className="text-destructive size-4" aria-hidden="true" />
+                    <CircleDot
+                      className={cn("size-4", isPast ? "text-muted-foreground" : "text-red-500")}
+                      aria-hidden="true"
+                    />
                   )}
                   {isRecorded ? "Scheduled" : "Record"}
                 </Button>
 
                 <Button
                   type="button"
-                  variant={hasReminder ? "secondary" : "outline"}
-                  disabled={!baseUrl || toggleReminder.isPending}
+                  variant={hasReminder && isFuture ? "secondary" : "outline"}
+                  disabled={!baseUrl || toggleReminder.isPending || isPast || isLive}
                   onClick={() => void handleToggleReminder()}
                   className={cn(
-                    hasReminder && "border-primary/40 bg-primary/15 text-foreground font-semibold",
+                    hasReminder &&
+                      isFuture &&
+                      "border-primary/40 bg-primary/15 text-foreground font-semibold",
+                    (isPast || isLive) &&
+                      "disabled:border-border/70 disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-65",
                   )}
                 >
                   {toggleReminder.isPending ? (
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  ) : hasReminder ? (
+                  ) : hasReminder && isFuture ? (
                     <BellRing className="size-4" aria-hidden="true" />
                   ) : (
                     <Bell className="size-4" aria-hidden="true" />
                   )}
-                  {hasReminder ? "Reminder Set" : "Remind Me"}
+                  {isPast
+                    ? "Already Aired"
+                    : isLive
+                      ? "Airing Now"
+                      : hasReminder
+                        ? "Reminder Set"
+                        : "Remind Me"}
                 </Button>
               </div>
+
+              {isPast ? (
+                <p className="text-muted-foreground flex items-center justify-center gap-1.5 text-center text-xs">
+                  <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Past programmes cannot be recorded</span>
+                </p>
+              ) : null}
             </div>
           </div>
         ) : null}

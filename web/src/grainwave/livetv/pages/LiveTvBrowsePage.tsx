@@ -172,6 +172,11 @@ export function LiveTvBrowsePage() {
     return counts;
   }, [allChannels]);
 
+  const visibleGroups = useMemo(
+    () => sortedGroups.filter((group) => (groupChannelCounts.get(group.id) ?? 0) > 0),
+    [sortedGroups, groupChannelCounts],
+  );
+
   const favoriteIds = useMemo(
     () => new Set(favoritesQuery.data?.channelIds ?? []),
     [favoritesQuery.data?.channelIds],
@@ -236,7 +241,7 @@ export function LiveTvBrowsePage() {
       {/* Top bar: search + group pills */}
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="relative w-full max-w-md min-w-0 flex-1">
+          <div className="relative w-full min-w-0 md:max-w-xl">
             <Search
               className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
               aria-hidden="true"
@@ -270,102 +275,108 @@ export function LiveTvBrowsePage() {
         </div>
 
         {!isSearchActive ? (
-          <div
-            role="tablist"
-            aria-label="Channel groups"
-            className="flex w-full items-center gap-2 overflow-x-auto pb-1"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeGroup === "all"}
-              onClick={() => setActiveGroup("all")}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
-                "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
-                activeGroup === "all"
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
-              )}
+          <div className="relative min-w-0">
+            <div
+              role="tablist"
+              aria-label="Channel groups"
+              className="flex w-full items-center gap-2 overflow-x-auto pe-10 pb-1"
             >
-              <span>All Channels</span>
-              <span
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeGroup === "all"}
+                onClick={() => setActiveGroup("all")}
                 className={cn(
-                  "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
+                  "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
+                  "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
                   activeGroup === "all"
-                    ? "bg-primary-foreground/15 text-primary-foreground"
-                    : "bg-muted text-muted-foreground",
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
               >
-                {allChannels.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeGroup === "favorites"}
-              onClick={() => setActiveGroup("favorites")}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
-                "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
-                activeGroup === "favorites"
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
-              )}
-            >
-              <Star
-                className={cn(
-                  "size-3.5",
-                  activeGroup === "favorites" ? "fill-current" : "text-warning",
-                )}
-                aria-hidden="true"
-              />
-              <span>Favorites</span>
-              <span
-                className={cn(
-                  "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
-                  activeGroup === "favorites"
-                    ? "bg-primary-foreground/15 text-primary-foreground"
-                    : "bg-muted text-muted-foreground",
-                )}
-              >
-                {favoriteCount}
-              </span>
-            </button>
-
-            {sortedGroups.map((group) => {
-              const count = groupChannelCounts.get(group.id) ?? 0;
-              const isSelected = activeGroup === group.id;
-              return (
-                <button
-                  key={group.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  onClick={() => setActiveGroup(group.id)}
+                <span>All Channels</span>
+                <span
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
-                    "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
-                    isSelected
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
+                    "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
+                    activeGroup === "all"
+                      ? "bg-primary-foreground/15 text-primary-foreground"
+                      : "bg-muted text-muted-foreground",
                   )}
                 >
-                  <span>{group.name}</span>
-                  <span
+                  {allChannels.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeGroup === "favorites"}
+                onClick={() => setActiveGroup("favorites")}
+                className={cn(
+                  "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
+                  "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
+                  activeGroup === "favorites"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+              >
+                <Star
+                  className={cn(
+                    "size-3.5",
+                    activeGroup === "favorites" ? "fill-current" : "text-warning",
+                  )}
+                  aria-hidden="true"
+                />
+                <span>Favorites</span>
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
+                    activeGroup === "favorites"
+                      ? "bg-primary-foreground/15 text-primary-foreground"
+                      : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {favoriteCount}
+                </span>
+              </button>
+
+              {visibleGroups.map((group) => {
+                const count = groupChannelCounts.get(group.id) ?? 0;
+                const isSelected = activeGroup === group.id;
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setActiveGroup(group.id)}
                     className={cn(
-                      "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
+                      "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
+                      "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
                       isSelected
-                        ? "bg-primary-foreground/15 text-primary-foreground"
-                        : "bg-muted text-muted-foreground",
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
                     )}
                   >
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
+                    <span>{group.name}</span>
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
+                        isSelected
+                          ? "bg-primary-foreground/15 text-primary-foreground"
+                          : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              aria-hidden="true"
+              className="from-background pointer-events-none absolute inset-y-0 end-0 w-10 bg-linear-to-l to-transparent"
+            />
           </div>
         ) : null}
       </div>
@@ -656,7 +667,7 @@ export function LiveTvBrowsePage() {
                   className="border-border/60 absolute start-0 top-0 w-full border-b last:border-b-0"
                   style={{ transform: `translateY(${virtualRow.start}px)` }}
                 >
-                  <div className="hover:bg-accent/45 flex items-center gap-2.5 px-3 py-3 transition-colors sm:gap-3.5 sm:px-4">
+                  <div className="hover:bg-accent/45 grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-1.5 gap-y-2.5 px-3 py-3 transition-colors sm:grid-cols-[auto_16rem_minmax(0,1fr)_auto] sm:gap-x-3.5 sm:gap-y-0 sm:px-4 lg:grid-cols-[auto_18rem_minmax(0,1fr)_auto]">
                     <button
                       type="button"
                       onClick={() => handleToggleFavorite(channel.id)}
@@ -666,7 +677,7 @@ export function LiveTvBrowsePage() {
                           : `Add ${channel.name} to favorites`
                       }
                       aria-pressed={isFav}
-                      className="text-muted-foreground hover:bg-accent hover:text-warning focus-visible:ring-ring/50 flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:ring-[3px] focus-visible:outline-none"
+                      className="text-muted-foreground hover:bg-accent hover:text-warning focus-visible:ring-ring/50 col-start-2 row-start-1 flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:ring-[3px] focus-visible:outline-none sm:col-start-1 sm:row-start-1"
                     >
                       <Star
                         className={cn("size-4", isFav && "fill-warning text-warning")}
@@ -677,81 +688,83 @@ export function LiveTvBrowsePage() {
                     <button
                       type="button"
                       onClick={() => handleWatchChannel(channel.id)}
-                      className="focus-visible:ring-ring/50 flex min-w-0 flex-1 flex-col gap-2 rounded-lg text-start focus-visible:ring-[3px] focus-visible:outline-none sm:flex-row sm:items-center sm:gap-4"
+                      className="focus-visible:ring-ring/50 col-start-1 row-start-1 flex min-w-0 items-center gap-3 rounded-lg text-start focus-visible:ring-[3px] focus-visible:outline-none sm:col-start-2 sm:row-start-1 sm:w-64 sm:shrink-0 lg:w-72"
                     >
-                      <div className="flex min-w-0 items-center gap-3 sm:w-56 sm:shrink-0">
-                        <ChannelLogo baseUrl={baseUrl} channel={channel} size="md" />
-                        <div className="min-w-0 flex-1">
-                          {channel.number != null ? (
-                            <span className="text-muted-foreground block font-mono text-xs font-semibold tabular-nums">
-                              Ch {channel.number}
-                            </span>
-                          ) : null}
-                          <span className="text-foreground block truncate text-sm font-semibold">
-                            {channel.name}
+                      <ChannelLogo baseUrl={baseUrl} channel={channel} size="md" />
+                      <div className="min-w-0 flex-1">
+                        {channel.number != null ? (
+                          <span className="text-muted-foreground block text-xs font-semibold tabular-nums">
+                            {`Ch ${channel.number}`}
                           </span>
-                        </div>
-                      </div>
-
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        {current ? (
-                          <>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-foreground truncate text-sm font-medium">
-                                {current.title}
-                              </span>
-                              {current.isLive || progress.isAiring ? (
-                                <Badge
-                                  variant="destructive"
-                                  className="gap-1 px-1.5 py-0 text-[0.625rem]"
-                                >
-                                  <CircleDot className="size-2.5" aria-hidden="true" />
-                                  LIVE
-                                </Badge>
-                              ) : null}
-                              {current.isNew ? (
-                                <Badge className="bg-info/18 text-info-label border-info/30 border px-1.5 py-0 text-[0.625rem]">
-                                  NEW
-                                </Badge>
-                              ) : null}
-                              {current.isPremiere ? (
-                                <Badge className="bg-warning/18 text-warning-label border-warning/30 border px-1.5 py-0 text-[0.625rem]">
-                                  PREMIERE
-                                </Badge>
-                              ) : null}
-                            </div>
-
-                            {progress.isAiring ? (
-                              <div className="flex items-center gap-2.5">
-                                <div className="bg-muted h-1.5 max-w-xs flex-1 overflow-hidden rounded-full">
-                                  <div
-                                    className="bg-primary h-full rounded-full"
-                                    style={{ width: `${progress.progressPct}%` }}
-                                  />
-                                </div>
-                                <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                                  {progress.remainingMin}m left
-                                </span>
-                              </div>
-                            ) : null}
-                          </>
-                        ) : (
-                          <p className="text-muted-foreground text-xs">
-                            No current programme information
-                          </p>
-                        )}
-
-                        {next ? (
-                          <p className="text-muted-foreground truncate text-xs">
-                            <span className="text-foreground/75 font-medium">Up next:</span>{" "}
-                            {next.title}
-                            {formatTimeShort(next.start) ? ` · ${formatTimeShort(next.start)}` : ""}
-                          </p>
                         ) : null}
+                        <span className="text-foreground block truncate text-sm font-semibold">
+                          {channel.name}
+                        </span>
                       </div>
                     </button>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleWatchChannel(channel.id)}
+                      className="focus-visible:ring-ring/50 col-span-3 col-start-1 row-start-2 min-w-0 space-y-1.5 rounded-lg text-start focus-visible:ring-[3px] focus-visible:outline-none sm:col-span-1 sm:col-start-3 sm:row-start-1"
+                    >
+                      {current ? (
+                        <>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-foreground truncate text-sm font-medium">
+                              {current.title}
+                            </span>
+                            {current.isLive || progress.isAiring ? (
+                              <Badge
+                                variant="destructive"
+                                className="gap-1 px-1.5 py-0 text-[0.625rem]"
+                              >
+                                <CircleDot className="size-2.5" aria-hidden="true" />
+                                LIVE
+                              </Badge>
+                            ) : null}
+                            {current.isNew ? (
+                              <Badge className="bg-info/18 text-info-label border-info/30 border px-1.5 py-0 text-[0.625rem]">
+                                NEW
+                              </Badge>
+                            ) : null}
+                            {current.isPremiere ? (
+                              <Badge className="bg-warning/18 text-warning-label border-warning/30 border px-1.5 py-0 text-[0.625rem]">
+                                PREMIERE
+                              </Badge>
+                            ) : null}
+                          </div>
+
+                          {progress.isAiring ? (
+                            <div className="flex max-w-xs items-center gap-2.5">
+                              <div className="bg-muted h-1.5 flex-1 overflow-hidden rounded-full">
+                                <div
+                                  className="bg-primary h-full rounded-full"
+                                  style={{ width: `${progress.progressPct}%` }}
+                                />
+                              </div>
+                              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
+                                {progress.remainingMin}m left
+                              </span>
+                            </div>
+                          ) : null}
+                        </>
+                      ) : (
+                        <p className="text-muted-foreground text-xs">
+                          No current programme information
+                        </p>
+                      )}
+
+                      {next ? (
+                        <p className="text-muted-foreground truncate text-xs">
+                          <span className="text-foreground/75 font-medium">Up next:</span>{" "}
+                          {next.title}
+                          {formatTimeShort(next.start) ? ` · ${formatTimeShort(next.start)}` : ""}
+                        </p>
+                      ) : null}
+                    </button>
+
+                    <div className="col-start-3 row-start-1 flex shrink-0 items-center gap-1 sm:col-start-4 sm:row-start-1 sm:gap-1.5">
                       <Button
                         type="button"
                         variant="ghost"
@@ -765,6 +778,17 @@ export function LiveTvBrowsePage() {
                         }}
                       >
                         <Info className="size-4" aria-hidden="true" />
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="icon-sm"
+                        aria-label={`Watch ${channel.name}`}
+                        onClick={() => handleWatchChannel(channel.id)}
+                        className="sm:hidden"
+                      >
+                        <Play className="size-3.5 fill-current" aria-hidden="true" />
                       </Button>
 
                       <Button
