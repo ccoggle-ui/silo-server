@@ -71,6 +71,18 @@ docker --context remote-20 save $omniTag | ssh ccoggle@192.168.0.17 docker load
 
 ## Deploying on Box D
 
+**Check that nobody is watching first.** Recreating `silo` interrupts anyone who is watching. Both numbers must be 0:
+
+```bash
+ssh ccoggle@192.168.0.17 '
+  echo "select count(*) from playback_sessions_sync where updated_at > now() - interval \$\$3 minutes\$\$" |
+    docker exec -i silo-postgres-1 sh -c "psql -U \$POSTGRES_USER -d \$POSTGRES_DB -At"
+  docker logs --since 2m grainwave-gateway 2>&1 | grep -Ec "/(hls|stream)/[^ ]*\.(ts|m3u8)"
+'
+```
+
+For a web-only change, recreate only `silo` (`up -d --no-deps silo`) and leave `silo-transcode` running.
+
 Always include **all three** compose files for `silo` (`docker-compose.yml`, `docker-compose.vaapi.yml`, `docker-compose.grainwave.yml`) so Intel QSV (`/dev/dri`) and the `grainwave-admin` network stay attached:
 
 ```bash
@@ -89,6 +101,15 @@ Verify:
 - `curl -fsS http://192.168.0.17:8084/api/v1/health` (`status: "ok"`)
 - `curl -fsS http://192.168.0.17:8097/System/Info/Public` (Jellyfin compat)
 - `curl -fsS https://silo.beaconops.io/livetv/healthz` (Live TV gateway)
+
+## Live Browser Tests
+
+- **Full screen:** launch headed Chrome and Edge with `--disable-features=SuppressFullscreenFromUnfocusedView`. Otherwise full screen fails with `TypeError: not granted` whenever another window has focus. Playwright makes the page report that it has focus, so the cause doesn't show.
+- **Cleanup:** use a temporary `qa-gw-*` user, then disable its gateway entry, delete the user, and confirm that no streams are left.
+
+## Rollback to the Previous Fork Build
+
+Each deploy saves the old settings as `.env.bak-<build>`, and older images stay on Box D. Set `SILO_IMAGE` to the previous `grainwave-silo:<short-sha>-gw<n>` tag and recreate `silo` as above. Do this before falling back to the official image, which has no Live TV on the web.
 
 ## Rollback to Official Silo Image
 
