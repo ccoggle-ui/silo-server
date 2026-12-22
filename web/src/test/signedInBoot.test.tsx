@@ -224,7 +224,9 @@ describe("app boot request budget", () => {
       // Includes the speed test schedule's capabilities read, which keeps the
       // connection reading current for a playback start in the first seconds,
       // and the images capability read, which sizes artwork requests.
-      total: 15,
+      // Grainwave adds two Live TV gateway probes: same origin, then the LAN port
+      // that only plain-HTTP pages try.
+      total: 17,
     });
     // Home starts loading as soon as the token is back, beside the account read.
     const waveOf = (operation: string) =>
