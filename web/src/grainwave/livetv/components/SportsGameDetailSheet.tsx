@@ -37,6 +37,7 @@ import { BOARD_FOCUS_INSET } from "../sports/ui/boardClasses";
 import { BoardButton, BoardDialogHeader, BoardNote, BoardSection } from "../sports/ui/BoardKit";
 import { BOARD_NEUTRAL, channelTag, teamPaint } from "../sports/ui/boardPaint";
 import { ChannelSection, type ChannelItem } from "../sports/ui/ChannelSection";
+import { fitWord } from "../sports/ui/fitWord";
 import { FollowButton } from "../sports/ui/FollowButton";
 import {
   canRemind,
@@ -181,11 +182,14 @@ function SheetBody({
   return (
     <>
       <BoardDialogHeader>
-        <SheetTitle className="text-xl leading-tight font-bold tracking-wide uppercase">
+        <SheetTitle
+          style={fitWord(matchupTitle(game, true))}
+          className="board-fit leading-tight font-bold tracking-wide uppercase"
+        >
           {matchupTitle(game, true)}
         </SheetTitle>
       </BoardDialogHeader>
-      <div className="overlay-scroll min-h-0 flex-1 scroll-pt-14 overflow-y-auto overscroll-contain p-4 pb-8">
+      <div className="overlay-scroll min-h-0 flex-1 scroll-pt-14 overflow-y-auto overscroll-contain px-[min(1rem,5vw)] pt-4 pb-8">
         <div className="@container/sheet space-y-6">
           <div className="space-y-2">
             <div className="bg-(--board-panel)">
@@ -229,6 +233,7 @@ function SheetBody({
                     {...follows.buttonProps(game.league, team)}
                     variant="named"
                     shownName={teamShortName(team)}
+                    className="@max-[10.5rem]/sheet:flex-col"
                   />
                 ))}
               </div>
@@ -479,7 +484,7 @@ function InjuriesSection({ game, teams }: { game: ScheduleGameDto; teams: Sports
           >
             <summary
               className={cn(
-                "hover:bg-accent flex min-h-11 cursor-pointer list-none items-center gap-3 px-4 py-2 text-lg leading-tight font-bold transition-colors [&::-webkit-details-marker]:hidden",
+                "hover:bg-accent flex min-h-11 cursor-pointer list-none items-center gap-3 px-[min(1rem,5cqi)] py-2 text-lg leading-tight font-bold transition-colors [&::-webkit-details-marker]:hidden",
                 BOARD_FOCUS_INSET,
               )}
             >

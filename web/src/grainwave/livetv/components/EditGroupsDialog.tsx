@@ -187,7 +187,7 @@ export function ChannelGroupEditor({
   };
 
   return (
-    <div ref={containerRef} className="flex min-h-0 flex-1 flex-col gap-2.5">
+    <div ref={containerRef} className="flex flex-[1_0_auto] flex-col gap-2.5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 space-y-0.5">
           {showHeading ? (
@@ -323,7 +323,7 @@ export function EditGroupsDialog({ open, onOpenChange, groups, channels }: EditG
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         {...returnFocus}
-        className="flex h-[min(42rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col gap-3 p-4 sm:max-w-2xl sm:p-6"
+        className="flex h-[min(42rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col gap-3 overflow-y-auto p-4 sm:max-w-2xl sm:p-6"
         onEscapeKeyDown={(event) => {
           // Escape cancels an active drag or inline rename before closing the dialog.
           if (isDraggingRef.current || isEditingRef.current) {
@@ -341,7 +341,7 @@ export function EditGroupsDialog({ open, onOpenChange, groups, channels }: EditG
         <ChannelGroupEditor
           rawGroups={groups}
           channels={channels}
-          listClassName="min-h-52 flex-1"
+          listClassName="min-h-52 flex-[1_1_0px]"
           onDraggingChange={(dragging) => {
             isDraggingRef.current = dragging;
           }}

@@ -66,7 +66,12 @@ function Side({
   team: ScheduleTeamDto;
 }) {
   return (
-    <span className={cn("flex min-w-0", side === "home" && "@[40rem]/score:flex-row-reverse")}>
+    <span
+      className={cn(
+        "flex min-w-0 @max-[18rem]/score:flex-col",
+        side === "home" && "@[40rem]/score:flex-row-reverse",
+      )}
+    >
       <TeamSlab
         league={game.league}
         team={team}
@@ -78,7 +83,7 @@ function Side({
       <Score
         value={shownScore(game, team, hideScores)}
         behind={isBehind(game, side, hideScores)}
-        className="min-w-20 self-center px-2 text-center text-5xl leading-none @[40rem]/score:text-[3.5rem] @[40rem]/score:leading-none @[54rem]/score:min-w-28 @[54rem]/score:text-[5rem] @[54rem]/score:leading-none"
+        className="min-w-20 self-center px-2 text-center text-5xl leading-none @max-[18rem]/score:self-start @max-[18rem]/score:pt-1.5 @max-[18rem]/score:pb-2.5 @max-[18rem]/score:text-start @[40rem]/score:text-[3.5rem] @[40rem]/score:leading-none @[54rem]/score:min-w-28 @[54rem]/score:text-[5rem] @[54rem]/score:leading-none"
       />
     </span>
   );

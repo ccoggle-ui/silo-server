@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { SportsTeamDto } from "../../api/types";
 import { teamBand, teamPaint } from "../ui/boardPaint";
+import { fitWord } from "../ui/fitWord";
 import { SlantBlock, TeamLogo } from "../ui/TeamParts";
 
 export interface TeamHeaderProps {
@@ -24,20 +25,23 @@ export function TeamHeader({ team, leagueName, children }: TeamHeaderProps) {
           <span
             aria-hidden="true"
             style={{ backgroundColor: band }}
-            className="absolute inset-y-0 end-0 w-6 [clip-path:var(--board-slant-band)]"
+            className="absolute inset-y-0 end-0 w-[calc(var(--board-slant)+0.625rem)] [clip-path:var(--board-slant-band)]"
           />
         ) : null}
-        <span className={cn("flex min-w-0 flex-1", band && "me-3.5")}>
+        <span className={cn("flex min-w-0 flex-1", band && "me-(--board-slant)")}>
           <SlantBlock
             paint={paint}
-            className="min-h-32 flex-col items-start gap-3 py-4 ps-4 pe-8 @md/board:flex-row @md/board:items-center @md/board:gap-6"
+            className="@container/slab min-h-32 flex-col items-start gap-3 py-4 ps-4 pe-8 @max-[17rem]/board:ps-2.5 @max-[17rem]/board:pe-3 @md/board:flex-row @md/board:items-center @md/board:gap-6"
           >
             <TeamLogo team={team} size={96} ground={paint.ground} />
             <span className="min-w-0">
-              <span className="block text-3xl leading-[1.05] font-bold tracking-wide wrap-anywhere uppercase @2xl/board:text-5xl @2xl/board:leading-[1.05]">
+              <span
+                style={fitWord(team.name)}
+                className="board-fit block leading-[1.05] font-bold tracking-wide wrap-anywhere uppercase [--fit-max:1.875rem] @md/board:[--fit-room:calc(100cqi-7.5rem)] @2xl/board:[--fit-max:3rem]"
+              >
                 {team.name}
               </span>{" "}
-              <span className="mt-1 block text-lg leading-snug tracking-wider uppercase">
+              <span className="mt-1 block text-lg leading-snug tracking-wider uppercase @max-[17rem]/board:text-sm">
                 {leagueName}
               </span>
             </span>

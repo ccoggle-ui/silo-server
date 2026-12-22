@@ -18,7 +18,7 @@ export function BoardSurface({ className, children }: { className?: string; chil
     <div
       className={cn(
         // The page header sits 1.25rem above, and the page adds its own padding below.
-        "sports-board -mx-(--page-gutter,0px) -mt-5 -mb-4 min-h-[70dvh] px-(--page-gutter,1rem) pt-4 pb-10 lg:-mb-8",
+        "sports-board -mx-(--page-gutter,0px) -mt-5 -mb-4 min-h-[70dvh] px-[min(var(--page-gutter,1rem),5vw)] pt-4 pb-10 lg:-mb-8",
         className,
       )}
     >
@@ -110,7 +110,7 @@ export function BoardButton({
   ...props
 }: BoardButtonProps) {
   const classes = cn(
-    "h-auto min-h-11 min-w-11 rounded-none px-3.5 py-2 text-[0.9375rem] leading-tight font-bold tracking-wider whitespace-normal uppercase focus-visible:ring-0",
+    "h-auto min-h-11 max-w-full min-w-11 rounded-none px-3.5 py-2 text-[0.9375rem] leading-tight font-bold tracking-wider whitespace-normal uppercase focus-visible:ring-0",
     BOARD_FOCUS,
     tone === "raised" && "hover:bg-(--board-raised-hover)",
     className,
@@ -144,7 +144,7 @@ export function BackLink({ to, label }: { to: string; label: string }) {
 export function BoardDialogHeader({ children }: { children: ReactNode }) {
   return (
     <div className="border-border flex items-start justify-between gap-3 border-b ps-4">
-      <div className="min-w-0 flex-1 py-2.5">{children}</div>
+      <div className="@container/title min-w-0 flex-1 py-2.5">{children}</div>
       <DialogPrimitive.Close asChild>
         <BoardButton aria-label="Close" className="focus-visible:-outline-offset-3">
           <X className="size-5" aria-hidden="true" />

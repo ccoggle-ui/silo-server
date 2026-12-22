@@ -83,9 +83,16 @@
     --board-live-dot: #ff3b3b;
 
     /* Blocks lean toward the next one; "start" is the mirrored half of a scoreboard. */
-    --board-slant-end: polygon(0 0, 100% 0, calc(100% - 0.875rem) 100%, 0 100%);
-    --board-slant-start: polygon(0.875rem 0, 100% 0, 100% 100%, 0 100%);
-    --board-slant-band: polygon(0.875rem 0, 100% 0, calc(100% - 0.875rem) 100%, 0 100%);
+    /* Large text in a narrow box gets the room that a slant growing with it would take. */
+    --board-slant: min(0.875rem, 5cqi);
+    --board-slant-end: polygon(0 0, 100% 0, calc(100% - var(--board-slant)) 100%, 0 100%);
+    --board-slant-start: polygon(var(--board-slant) 0, 100% 0, 100% 100%, 0 100%);
+    --board-slant-band: polygon(
+      var(--board-slant) 0,
+      100% 0,
+      calc(100% - var(--board-slant)) 100%,
+      0 100%
+    );
 
     color-scheme: dark;
     color: var(--foreground);
@@ -101,9 +108,24 @@
   }
 
   [dir="rtl"] .sports-board {
-    --board-slant-end: polygon(0 0, 100% 0, 100% 100%, 0.875rem 100%);
-    --board-slant-start: polygon(0 0, calc(100% - 0.875rem) 0, 100% 100%, 0 100%);
-    --board-slant-band: polygon(0 0, calc(100% - 0.875rem) 0, 100% 100%, 0.875rem 100%);
+    --board-slant-end: polygon(0 0, 100% 0, 100% 100%, var(--board-slant) 100%);
+    --board-slant-start: polygon(0 0, calc(100% - var(--board-slant)) 0, 100% 100%, 0 100%);
+    --board-slant-band: polygon(
+      0 0,
+      calc(100% - var(--board-slant)) 0,
+      100% 100%,
+      var(--board-slant) 100%
+    );
+  }
+
+  /* Display text of size --fit-max that shrinks when its longest word would not fit on a line of
+     --fit-room, by default the container's width. --fit-word comes from fitWord(). */
+  .board-fit {
+    font-size: clamp(
+      0.8rem,
+      calc(var(--fit-room, 100cqi) / var(--fit-word, 1)),
+      var(--fit-max, 1.25rem)
+    );
   }
 
   .board-pulse {

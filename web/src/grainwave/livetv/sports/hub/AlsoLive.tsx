@@ -95,10 +95,10 @@ function LiveStrip({
         BOARD_FOCUS_INSET,
       )}
     >
-      <span className="bg-secondary flex items-center py-1.5 ps-3 pe-6 text-base leading-tight font-bold tracking-wider uppercase [clip-path:var(--board-slant-end)]">
+      <span className="bg-secondary flex items-center py-1.5 ps-3 pe-6 text-base leading-tight font-bold tracking-wider uppercase [clip-path:var(--board-slant-end)] @max-[15rem]/main:col-span-2 @max-[15rem]/main:justify-self-start">
         {gameLeagueCode(game)}
       </span>
-      <span className="flex min-w-0 items-center gap-2 px-3 py-1.5 @3xl/main:order-last @3xl/main:px-0">
+      <span className="flex min-w-0 items-center gap-2 px-3 py-1.5 @max-[15rem]/main:col-span-2 @3xl/main:order-last @3xl/main:px-0">
         <LiveDot />
         <span className="min-w-0 leading-tight wrap-anywhere">
           <span className="block text-lg leading-tight font-bold uppercase">
@@ -119,7 +119,7 @@ function LiveStrip({
             team={team}
             score={shownScore(game, team, options.hideScores)}
             behind={isBehind(game, index === 0 ? "away" : "home", options.hideScores)}
-            className="col-span-2 mx-3 last:mb-2.5 @3xl/main:col-span-1 @3xl/main:mx-0 @3xl/main:last:mb-0"
+            className="col-span-2 mx-3 last:mb-2.5 @max-[15rem]/main:mx-2 @3xl/main:col-span-1 @3xl/main:mx-0 @3xl/main:last:mb-0"
           />
         ))
       ) : (

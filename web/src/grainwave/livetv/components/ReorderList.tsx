@@ -203,7 +203,7 @@ export function ReorderList<T extends ReorderItem>({
           <div
             ref={scrollRef}
             className={cn(
-              "border-border/80 bg-card/45 min-w-0 overflow-x-hidden overflow-y-auto rounded-xl border",
+              "border-border/80 bg-card/45 @container/reorder min-w-0 overflow-x-hidden overflow-y-auto rounded-xl border",
               className,
             )}
           >
@@ -294,6 +294,8 @@ function ReorderRow({
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
         "border-border/60 flex min-h-13 items-center gap-1 border-b px-1.5 py-1.5 sm:gap-2 sm:px-2.5",
+        // In a narrow list the buttons go under the name, which would otherwise get no room.
+        "@max-[26rem]/reorder:flex-wrap @max-[26rem]/reorder:gap-y-0",
         isDragging && "bg-accent rounded-lg shadow-lg",
       )}
     >
@@ -310,7 +312,7 @@ function ReorderRow({
             onGripKeyDown(event, index);
           }
         }}
-        className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 flex size-8 shrink-0 cursor-grab touch-manipulation items-center justify-center rounded-md focus-visible:ring-[3px] focus-visible:outline-none active:cursor-grabbing aria-disabled:cursor-default aria-disabled:opacity-50"
+        className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 flex size-8 shrink-0 cursor-grab touch-manipulation items-center justify-center rounded-md focus-visible:ring-[3px] focus-visible:outline-none active:cursor-grabbing aria-disabled:cursor-default aria-disabled:opacity-50 pointer-coarse:size-[max(2rem,44px)]"
       >
         <GripVertical className="size-4" aria-hidden="true" />
       </button>
@@ -333,7 +335,14 @@ function ReorderRow({
         </div>
       )}
 
-      <div className="flex shrink-0 items-center">
+      <div
+        className={cn(
+          "flex shrink-0 items-center pointer-coarse:[&>button]:size-[max(2rem,44px)]",
+          // While renaming, the two buttons stay next to the input.
+          !item.editing &&
+            "@max-[26rem]/reorder:w-full @max-[26rem]/reorder:justify-end @max-[26rem]/reorder:[&>button]:min-w-0 @max-[26rem]/reorder:[&>button]:shrink",
+        )}
+      >
         {item.editing
           ? null
           : moves.map(({ icon: Icon, label, to, unavailable }) => (

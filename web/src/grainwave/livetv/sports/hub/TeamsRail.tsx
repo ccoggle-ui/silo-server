@@ -19,6 +19,7 @@ import {
   teamCode,
   type GameTextOptions,
 } from "../ui/gameText";
+import { fitWord } from "../ui/fitWord";
 import { TeamLogo, TeamLogoSlab } from "../ui/TeamParts";
 import { followedSide, followedTeamName, teamPagePath } from "./followedTeams";
 
@@ -31,7 +32,10 @@ interface HubGameProps {
   onOpenGame: (game: ScheduleGameDto) => void;
 }
 
-const TILE = "bg-card flex h-full min-h-24 w-full items-stretch text-start transition-colors";
+/** The logo block goes above the text when both would not fit next to each other. */
+const TILE =
+  "bg-card flex h-full min-h-24 w-full items-stretch text-start transition-colors @max-[17rem]/board:flex-col";
+const TILE_TEXT = "min-w-0 self-center @max-[17rem]/board:self-stretch @max-[17rem]/board:px-3";
 const TILE_ACTION = cn("hover:bg-accent", BOARD_FOCUS_INSET);
 
 export interface YourTeamsProps extends HubGameProps {
@@ -69,7 +73,7 @@ export function YourTeams({
           {tiles.map((tile) => (
             <li
               key={tile.key}
-              className="w-[min(16rem,85cqw)] shrink-0 @4xl/board:w-full @4xl/board:shrink"
+              className="max-w-[min(20rem,100cqi)] min-w-[min(16rem,85cqi)] shrink-0 @4xl/board:w-full @4xl/board:max-w-none @4xl/board:min-w-0 @4xl/board:shrink"
             >
               <TeamTile tile={tile} pagePath={teamPagePath(tile, catalogue)} {...actions} />
             </li>
@@ -86,10 +90,10 @@ function FollowTeamsTile({
 }: Pick<YourTeamsProps, "teamsPath" | "onManageTeams">) {
   const content = (
     <>
-      <span className="bg-secondary flex shrink-0 items-center ps-4 pe-7 [clip-path:var(--board-slant-end)]">
+      <span className="bg-secondary flex shrink-0 items-center py-2 ps-4 pe-7 [clip-path:var(--board-slant-end)]">
         <Star className="size-7" aria-hidden="true" />
       </span>
-      <span className="min-w-0 self-center px-3 py-2">
+      <span className={cn(TILE_TEXT, "px-3 py-2")}>
         <span className="block text-xl leading-tight font-bold tracking-wide uppercase">
           Follow teams
         </span>
@@ -132,8 +136,11 @@ function TeamTile({
   const content = (
     <>
       <TeamLogoSlab league={tile.follow.league} team={tile.team ?? { name, abbr: "" }} />
-      <span className="min-w-0 flex-1 self-center py-2 ps-2 pe-3">
-        <span className="block text-xl leading-tight font-bold tracking-wide wrap-anywhere uppercase">
+      <span className={cn(TILE_TEXT, "flex-1 py-2 ps-2 pe-3")}>
+        <span
+          style={fitWord(name)}
+          className="board-fit block leading-tight font-bold tracking-wide wrap-anywhere uppercase [--fit-room:calc(100cqi-1.5rem)]"
+        >
           {name}
         </span>
         <span className="text-muted-foreground block text-lg leading-tight wrap-anywhere">
@@ -212,14 +219,14 @@ export function UpNext({
                   .filter(Boolean)
                   .join(", ")}
                 className={cn(
-                  "bg-card flex min-h-14 w-full items-center gap-2 px-3 py-2 text-start transition-colors",
+                  "bg-card flex min-h-14 w-full items-center gap-2 px-3 py-2 text-start transition-colors @max-[17rem]/board:flex-wrap",
                   TILE_ACTION,
                 )}
               >
                 {[game.away, game.home].map((team, index) =>
                   team ? <TeamLogo key={index} team={team} size={24} /> : null,
                 )}
-                <span className="min-w-0 flex-1 ps-1">
+                <span className="min-w-0 flex-1 ps-1 @max-[17rem]/board:basis-full @max-[17rem]/board:ps-0">
                   <span className="block text-base leading-tight font-bold tracking-wide wrap-anywhere uppercase">
                     {matchupTitle(game, true)}
                   </span>

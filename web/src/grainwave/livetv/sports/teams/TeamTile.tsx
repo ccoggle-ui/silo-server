@@ -10,6 +10,7 @@ import { BOARD_FOCUS_INSET } from "../ui/boardClasses";
 import type { BoardTeam } from "../ui/boardPaint";
 import { FollowButton, type FollowButtonProps } from "../ui/FollowButton";
 import { channelCountLabel } from "../ui/gameText";
+import { fitWord } from "../ui/fitWord";
 import { TeamLogoSlab } from "../ui/TeamParts";
 
 export const TEAM_GRID =
@@ -38,7 +39,10 @@ export function TeamTileFrame({
     <>
       <TeamLogoSlab league={league} team={team} />
       <span className="min-w-0 flex-1 px-3 py-2.5 @[17.5rem]/tile:self-center @[17.5rem]/tile:ps-2">
-        <span className="block text-lg leading-tight font-bold tracking-wide wrap-anywhere uppercase @[17.5rem]/tile:text-xl @[17.5rem]/tile:leading-tight">
+        <span
+          style={fitWord(team.name)}
+          className="board-fit block leading-tight font-bold tracking-wide wrap-anywhere uppercase [--fit-max:1.125rem] [--fit-room:calc(100cqi-1.5rem)] @[17.5rem]/tile:[--fit-max:1.25rem] @[17.5rem]/tile:[--fit-room:calc(100cqi-10.25rem)]"
+        >
           {team.name}
         </span>
         <span className="text-muted-foreground flex items-center gap-1.5 text-base leading-snug">

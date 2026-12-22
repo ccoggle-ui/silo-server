@@ -78,7 +78,7 @@ export function HubToolbar({
       <div className="order-first flex flex-wrap gap-2 @5xl/board:order-none">
         <BoardButton
           {...(teamsPath ? { to: teamsPath } : { onClick: onManageTeams })}
-          className="flex-1 @2xl/board:flex-none"
+          className="flex-1 @max-[17rem]/board:basis-full @2xl/board:flex-none"
         >
           <Users aria-hidden="true" />
           Teams
@@ -87,7 +87,7 @@ export function HubToolbar({
           tone={hideScores ? "solid" : "raised"}
           aria-pressed={hideScores}
           onClick={() => onHideScoresChange(!hideScores)}
-          className="flex-1 @2xl/board:flex-none"
+          className="flex-1 @max-[17rem]/board:basis-full @2xl/board:flex-none"
         >
           {hideScores ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
           Hide scores

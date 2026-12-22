@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { cn } from "@/lib/utils";
 import { getTeamMonogram } from "../../components/SportsTeamBadge";
 import { BOARD_CARD, logoSources, teamPaint, type BoardTeam, type TeamPaint } from "./boardPaint";
+import { fitWord } from "./fitWord";
 import { teamCode, teamShortName } from "./gameText";
 
 /** Addresses that failed where a later one loaded, so lists do not ask for them again. */
@@ -12,7 +13,7 @@ const missingLogos = new Set<string>();
 
 export interface TeamLogoProps {
   team: BoardTeam;
-  /** Edge in px at the default text size; it grows with the text. */
+  /** Edge in px at the default text size. It grows with the text, on a phone only by about a third. */
   size: number;
   /** The color behind it (`#rrggbb`), which decides whether the dark-background logo is used. */
   ground?: string;
@@ -26,7 +27,8 @@ export function TeamLogo({ team, size, ground = BOARD_CARD, className }: TeamLog
   const source = logoSources(team, size * pixelRatio, ground).find(
     (url) => !failed.includes(url) && !missingLogos.has(url),
   );
-  const box = { width: `${size / 16}rem`, height: `${size / 16}rem` };
+  const edge = `min(${size / 16}rem, ${size * 0.36}vw)`;
+  const box = { width: edge, height: edge };
 
   if (source) {
     return (
@@ -45,11 +47,11 @@ export function TeamLogo({ team, size, ground = BOARD_CARD, className }: TeamLog
   }
   const initials = getTeamMonogram(team.abbr, team.name);
   // Sized from the box: the initials have to stay inside it.
-  const fontSize = (size / 16) * Math.min(0.5, 1.5 / initials.length);
+  const fontSize = `calc(${edge} * ${Math.min(0.5, 1.5 / initials.length)})`;
   return (
     <span
       aria-hidden="true"
-      style={{ ...box, fontSize: `${fontSize}rem` }}
+      style={{ ...box, fontSize }}
       className={cn(
         "flex shrink-0 items-center justify-center overflow-hidden bg-[#3a465a] leading-none font-bold text-white select-none",
         className,
@@ -149,7 +151,7 @@ export function TeamSlab({
       paint={paint}
       slant={slant}
       className={cn(
-        "gap-3 py-2.5 ps-3 pe-7",
+        "@container/slab gap-3 py-2.5 ps-3 pe-7 @max-[18rem]/score:flex-col @max-[18rem]/score:items-start @max-[18rem]/score:gap-1.5 @max-[18rem]/score:ps-2 @max-[18rem]/score:pe-3",
         slant === "start" && "flex-row-reverse ps-7 pe-3 text-end",
         // Side by side but tight, the logo goes above the name so that the name keeps its width.
         slant !== "start" &&
@@ -160,7 +162,15 @@ export function TeamSlab({
     >
       <TeamLogo team={team} size={logoSize} ground={paint.ground} />
       <span className="min-w-0">
-        <span className="block text-2xl leading-[1.1] font-bold tracking-wide wrap-anywhere uppercase @[40rem]/score:text-xl @[40rem]/score:leading-[1.1] @[54rem]/score:text-[1.75rem] @[54rem]/score:leading-[1.1]">
+        <span
+          style={fitWord(teamShortName(team), to ? 1.25 : 0)}
+          className={cn(
+            "board-fit block leading-[1.1] font-bold tracking-wide wrap-anywhere uppercase",
+            // The room for the name: all of the block, or what the logo next to it leaves.
+            "[--fit-max:1.5rem] [--fit-room:calc(100cqi-4.25rem)] @max-[18rem]/score:[--fit-room:100cqi]",
+            "@[40rem]/score:[--fit-max:1.25rem] @[40rem]/score:[--fit-room:100cqi] @[54rem]/score:[--fit-max:1.75rem] @[54rem]/score:[--fit-room:calc(100cqi-4.5rem)]",
+          )}
+        >
           {to ? (
             <Link
               to={to}
@@ -170,7 +180,7 @@ export function TeamSlab({
             >
               {teamShortName(team)}
               <ChevronRight
-                className="ms-1 inline size-5 align-[-0.1em] rtl:rotate-180"
+                className="ms-1 inline size-[min(1.25rem,1em)] align-[-0.1em] rtl:rotate-180"
                 aria-hidden="true"
               />
             </Link>
@@ -231,7 +241,10 @@ export interface TeamStripProps {
   score?: string | null;
   behind?: boolean;
   underline?: boolean;
-  /** "code" swaps the name for the abbreviation while the `@container/card` around it is narrow. */
+  /**
+   * "code" swaps the name for the abbreviation while the `@container/card` around it is narrow.
+   * "short" moves the name to a line of its own while the `@container/main` around it is narrow.
+   */
   names?: "short" | "code";
   logoSize?: number;
   className?: string;
@@ -253,6 +266,7 @@ export function TeamStrip({
       className={cn(
         "relative flex min-w-0 items-center gap-2.5 py-1.5",
         underline && "pb-2.5",
+        names === "short" && "@max-[15rem]/main:flex-wrap @max-[15rem]/main:gap-y-1",
         className,
       )}
     >
@@ -260,6 +274,7 @@ export function TeamStrip({
       <span
         className={cn(
           "min-w-0 flex-1 text-lg leading-tight font-bold tracking-wide wrap-anywhere uppercase",
+          names === "short" && "@max-[15rem]/main:order-last @max-[15rem]/main:basis-full",
           behind && "text-muted-foreground",
         )}
       >
@@ -272,7 +287,7 @@ export function TeamStrip({
           teamShortName(team)
         )}
       </span>
-      <Score value={score} behind={behind} className="text-2xl leading-none" />
+      <Score value={score} behind={behind} className="ms-auto text-2xl leading-none" />
       {underline ? <TeamUnderline league={league} team={team} /> : null}
     </span>
   );
