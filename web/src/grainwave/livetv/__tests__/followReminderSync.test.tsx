@@ -583,7 +583,7 @@ describe("FollowReminderSyncController", () => {
       });
     harness.refetchRemindersMock.mockResolvedValueOnce({ etag: '"fresh"', reminders: [] });
 
-    // Pass 1: 412 triggers refetch and does not back off for 10 minutes.
+    // Pass 1: 412 triggers refetch and immediately retries once with the fresh etag; 500 then backs off 10 min.
     await harness.controller.sync({
       games: [game],
       followedTeams: [],
@@ -592,21 +592,14 @@ describe("FollowReminderSyncController", () => {
     });
     expect(harness.refetchRemindersMock).toHaveBeenCalledTimes(1);
     expect(harness.getReminders()?.etag).toBe('"fresh"');
-
-    // Pass 2 (immediately, no 10-min wait): retries with fresh etag, gets 500 -> backs off 10 min.
-    await harness.controller.sync({
-      games: [game],
-      followedTeams: [],
-      teamChannelsEnabled: true,
-      tz: TZ,
-    });
+    expect(harness.createReminderMock).toHaveBeenCalledTimes(2);
     expect(harness.createReminderMock).toHaveBeenLastCalledWith(
       BASE_URL,
       expect.objectContaining({ refId: "g1", channelId: "15" }),
       '"fresh"',
     );
 
-    // Pass 3 (5 minutes later): still backed off, no detail fetch or write.
+    // Pass 2 (5 minutes later): still backed off, no detail fetch or write.
     nowRef.current = NOW_MS + FOLLOW_REMINDER_REFRESH_MS;
     await harness.controller.sync({
       games: [game],
@@ -616,7 +609,7 @@ describe("FollowReminderSyncController", () => {
     });
     expect(harness.createReminderMock).toHaveBeenCalledTimes(2);
 
-    // Pass 4 (10 minutes after failure): retries and succeeds.
+    // Pass 3 (10 minutes after failure): retries and succeeds.
     nowRef.current = NOW_MS + FOLLOW_REMINDER_RETRY_MS;
     await harness.controller.sync({
       games: [game],
@@ -627,7 +620,7 @@ describe("FollowReminderSyncController", () => {
     expect(harness.createReminderMock).toHaveBeenCalledTimes(3);
   });
 
-  it("refetches on 412 during a move and retries on the next pass with the fresh etag", async () => {
+  it("refetches on 412 during a move and retries immediately once in the same pass with the fresh etag", async () => {
     const game = makeGame({ id: "g-move-412", followed: false, confirmedChannelCount: 1 });
     const reminder: UserReminderDto = {
       kind: "programme",
@@ -658,19 +651,118 @@ describe("FollowReminderSyncController", () => {
       tz: TZ,
     });
     expect(harness.refetchRemindersMock).toHaveBeenCalledTimes(1);
-    expect(harness.getReminders()?.etag).toBe('"m2"');
-
-    await harness.controller.sync({
-      games: [game],
-      followedTeams: [],
-      teamChannelsEnabled: true,
-      tz: TZ,
-    });
+    expect(harness.createReminderMock).toHaveBeenCalledTimes(2);
     expect(harness.createReminderMock).toHaveBeenLastCalledWith(
       BASE_URL,
       { ...reminder, channelId: "25" },
       '"m2"',
     );
+    expect(harness.getReminders()?.etag).toBe('"m3"');
+  });
+
+  it("retries at most once per pass on repeated 412s and does not recreate reminders deleted elsewhere", async () => {
+    const gDeletedFollowed = makeGame({
+      id: "g-del-followed",
+      followed: true,
+      confirmedChannelCount: 1,
+    });
+    const gCreate = makeGame({ id: "g-create-after-412", followed: true });
+    const gDeletedMove = makeGame({
+      id: "g-del-move",
+      followed: false,
+      confirmedChannelCount: 1,
+    });
+    const gKeepMove = makeGame({ id: "g-keep-move", followed: false, confirmedChannelCount: 1 });
+
+    const deletedFollowedRem: UserReminderDto = {
+      kind: "game",
+      refId: gDeletedFollowed.id,
+      channelId: "10",
+      startUtc: gDeletedFollowed.startUtc,
+      title: gDeletedFollowed.title,
+    };
+    const deletedMoveRem: UserReminderDto = {
+      kind: "programme",
+      refId: gDeletedMove.id,
+      channelId: "10",
+      startUtc: gDeletedMove.startUtc,
+      title: gDeletedMove.title,
+    };
+    const keepMoveRem: UserReminderDto = {
+      kind: "programme",
+      refId: gKeepMove.id,
+      channelId: "10",
+      startUtc: gKeepMove.startUtc,
+      title: gKeepMove.title,
+    };
+
+    const harness = createHarness({
+      etag: '"e1"',
+      reminders: [deletedFollowedRem, deletedMoveRem, keepMoveRem],
+    });
+    harness.fetchGameDetailMock.mockImplementation(async (_url, gameId) => {
+      const game = [gDeletedFollowed, gCreate, gDeletedMove, gKeepMove].find(
+        (item) => item.id === gameId,
+      )!;
+      return makeDetail(game, [
+        makeChannel({ idx: 0, id: "main:10", source: "team", confirmed: false }),
+        makeChannel({ idx: 1, id: "main:25", source: "linear", confirmed: true }),
+      ]);
+    });
+
+    // Creating gCreate hits 412 because deletedFollowedRem and deletedMoveRem were deleted elsewhere.
+    harness.createReminderMock
+      .mockRejectedValueOnce(new GatewayProblemError({ status: 412 }))
+      .mockImplementation(async (_url, next) => {
+        const existing = (harness.getReminders()?.reminders ?? []).filter(
+          (item) => !(item.kind === next.kind && item.refId === next.refId),
+        );
+        return { etag: `"e-${existing.length + 3}"`, reminders: [...existing, next] };
+      });
+    harness.refetchRemindersMock.mockResolvedValueOnce({
+      etag: '"e2"',
+      reminders: [keepMoveRem],
+    });
+
+    await harness.controller.sync({
+      games: [gDeletedFollowed, gCreate, gDeletedMove, gKeepMove],
+      followedTeams: [],
+      teamChannelsEnabled: true,
+      tz: TZ,
+    });
+
+    // Single pass retried once: created gCreate and moved keepMoveRem, without bringing back either deleted reminder.
+    expect(harness.refetchRemindersMock).toHaveBeenCalledTimes(1);
+    const writtenRefIds = harness.createReminderMock.mock.calls.map((call) => call[1].refId);
+    expect(writtenRefIds).toEqual([gCreate.id, gCreate.id, gKeepMove.id]);
+    expect(harness.getReminders()?.reminders.map((r) => `${r.refId}:${r.channelId}`)).toEqual([
+      `${gCreate.id}:10`,
+      `${gKeepMove.id}:25`,
+    ]);
+
+    // Repeated 412s must stop after a single retry per pass (no loop).
+    const loopGame = makeGame({ id: "g-loop", followed: true });
+    const loopHarness = createHarness({ etag: '"l1"', reminders: [] });
+    loopHarness.fetchGameDetailMock.mockResolvedValue(
+      makeDetail(loopGame, [
+        makeChannel({ idx: 0, id: "main:15", source: "linear", confirmed: true }),
+      ]),
+    );
+    loopHarness.createReminderMock.mockRejectedValue(new GatewayProblemError({ status: 412 }));
+    loopHarness.refetchRemindersMock
+      .mockResolvedValueOnce({ etag: '"l2"', reminders: [] })
+      .mockResolvedValueOnce({ etag: '"l3"', reminders: [] });
+
+    await loopHarness.controller.sync({
+      games: [loopGame],
+      followedTeams: [],
+      teamChannelsEnabled: true,
+      tz: TZ,
+    });
+
+    expect(loopHarness.createReminderMock).toHaveBeenCalledTimes(2);
+    expect(loopHarness.refetchRemindersMock).toHaveBeenCalledTimes(2);
+    expect(loopHarness.getReminders()?.etag).toBe('"l3"');
   });
 
   it("resets state and drops in-flight results when scope changes mid-request", async () => {
@@ -911,5 +1003,128 @@ describe("useFollowReminderSync and FollowReminderSyncHost", () => {
     });
     expect(createReminder).toHaveBeenCalledTimes(1);
     expect(fetchSportsGameDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("immediately finishes remaining creates and moves in the hook after a 412 refetch without looping on repeated 412s", async () => {
+    const startUtc = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    const g1 = makeGame({ id: "g-412-1", title: "Game 1", startUtc });
+    const g2 = makeGame({ id: "g-412-2", title: "Game 2", startUtc });
+    const gMove = makeGame({
+      id: "g-412-move",
+      title: "Move Game",
+      startUtc,
+      followed: false,
+      confirmedChannelCount: 1,
+    });
+    const moveRem: UserReminderDto = {
+      kind: "programme",
+      refId: gMove.id,
+      channelId: "10",
+      startUtc,
+      title: gMove.title,
+    };
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let serverReminders: UserReminderDto[] = [moveRem];
+    let serverVersion = 1;
+
+    vi.mocked(fetchFollows).mockResolvedValue({
+      etag: '"f1"',
+      follows: [{ league: "nhl", teamKey: "16" }],
+    });
+    vi.mocked(fetchReminders).mockImplementation(async () => ({
+      etag: `"r${serverVersion}"`,
+      reminders: [...serverReminders],
+    }));
+    vi.mocked(fetchSportsSchedule).mockResolvedValue(makeSchedule([g1, g2, gMove]));
+    vi.mocked(fetchSportsGameDetail).mockImplementation(async (_url, gameId) => {
+      const game = [g1, g2, gMove].find((item) => item.id === gameId)!;
+      return makeDetail(game, [
+        makeChannel({ idx: 0, id: "main:10", source: "team", confirmed: false }),
+        makeChannel({ idx: 1, id: "main:25", source: "linear", confirmed: true }),
+      ]);
+    });
+
+    let firstWrite = true;
+    vi.mocked(createReminder).mockImplementation(async (_url, reminder) => {
+      if (firstWrite) {
+        firstWrite = false;
+        serverVersion = 2;
+        throw new GatewayProblemError({ status: 412 });
+      }
+      serverVersion += 1;
+      serverReminders = [
+        ...serverReminders.filter(
+          (item) => !(item.kind === reminder.kind && item.refId === reminder.refId),
+        ),
+        reminder,
+      ];
+      return { etag: `"r${serverVersion}"`, reminders: [...serverReminders] };
+    });
+
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <FollowReminderSyncHost
+          allowed={true}
+          baseUrl={BASE_URL}
+          userId={1}
+          profileId="adult"
+          features={["sports.teamChannels"]}
+        />
+      </QueryClientProvider>,
+    );
+
+    // Without advancing any 5-minute timer, the 412 retry finishes g1, g2, and the move right away.
+    await waitFor(() => {
+      expect(createReminder).toHaveBeenCalledTimes(4);
+    });
+    expect(vi.mocked(createReminder).mock.calls.map((call) => [call[1].refId, call[2]])).toEqual([
+      [g1.id, '"r1"'],
+      [g1.id, '"r2"'],
+      [g2.id, '"r3"'],
+      [gMove.id, '"r4"'],
+    ]);
+    expect(serverReminders).toContainEqual({ ...moveRem, channelId: "25" });
+    unmount();
+
+    // Repeated 412s in the hook must stop after a single retry and never loop.
+    vi.mocked(createReminder).mockReset();
+    vi.mocked(fetchReminders).mockReset();
+    const loopClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const gLoop = makeGame({ id: "g-412-loop", title: "Loop Game", startUtc });
+    let loopVersion = 1;
+    vi.mocked(fetchReminders).mockImplementation(async () => ({
+      etag: `"loop-${loopVersion++}"`,
+      reminders: [],
+    }));
+    vi.mocked(fetchSportsSchedule).mockResolvedValue(makeSchedule([gLoop]));
+    vi.mocked(fetchSportsGameDetail).mockResolvedValue(
+      makeDetail(gLoop, [
+        makeChannel({ idx: 0, id: "main:25", source: "linear", confirmed: true }),
+      ]),
+    );
+    vi.mocked(createReminder).mockRejectedValue(new GatewayProblemError({ status: 412 }));
+
+    render(
+      <QueryClientProvider client={loopClient}>
+        <FollowReminderSyncHost
+          allowed={true}
+          baseUrl={BASE_URL}
+          userId={1}
+          profileId="adult"
+          features={["sports.teamChannels"]}
+        />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(createReminder).toHaveBeenCalledTimes(2);
+    });
+    // Allow any follow-up React renders / microtasks to flush; must stay at 2 writes (no loop).
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    expect(createReminder).toHaveBeenCalledTimes(2);
+    expect(fetchReminders).toHaveBeenCalledTimes(3);
   });
 });

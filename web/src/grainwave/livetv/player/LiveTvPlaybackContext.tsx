@@ -667,7 +667,7 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
     profileAllowed,
   });
 
-  // Clear ETag cache before child queries run in useEffect.
+  // Clear ETag cache and Live TV queries before child queries and effects run in useEffect.
   useLayoutEffect(() => {
     const next: LiveTvAccessSnapshot = {
       userId,
@@ -680,8 +680,9 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
 
     if (didLiveTvAccessChange(prev, next)) {
       clearGatewayEtagCache();
+      queryClient.removeQueries({ queryKey: liveTvKeys.all });
     }
-  }, [isImpersonating, profileAllowed, profileId, userId]);
+  }, [isImpersonating, profileAllowed, profileId, queryClient, userId]);
 
   useEffect(() => {
     const next: LiveTvAccessSnapshot = {
@@ -695,9 +696,8 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
 
     if (didLiveTvAccessChange(prev, next)) {
       void stopPlaybackInternal({ clearLastChannel: true });
-      queryClient.removeQueries({ queryKey: liveTvKeys.all });
     }
-  }, [isImpersonating, profileAllowed, profileId, queryClient, stopPlaybackInternal, userId]);
+  }, [isImpersonating, profileAllowed, profileId, stopPlaybackInternal, userId]);
 
   // Free gateway stream slot immediately on page close / navigation away.
   useEffect(() => {

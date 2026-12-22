@@ -13,6 +13,7 @@ import type { UserReminderDto } from "../api/types";
 import { parseSportsChannelId } from "../player/recordingPlayback";
 import { FollowReminderSyncHost } from "./FollowReminderSyncHost";
 import { classifyReminderTiming, findDueReminders, reminderKey } from "./reminderNotifier";
+import { useSettledScopeKey } from "./useFollowReminderSync";
 
 const DUE_CHECK_INTERVAL_MS = 15_000;
 /** Picks up reminders set on another device while this tab stays open. */
@@ -37,14 +38,17 @@ export function ReminderToastHost() {
   const auth = useOptionalAuth();
   const { profile } = useCurrentProfile();
   const { allowed, baseUrl, me } = useLiveTvAccess();
-  const { data, refetch } = useLiveTvReminders(baseUrl, allowed);
+  const viewerKey = `${auth?.user?.id ?? ""}|${profile?.id ?? ""}`;
+  const isViewerSettled = useSettledScopeKey(viewerKey);
+  const effectiveAllowed = allowed && isViewerSettled;
+  const { data, refetch } = useLiveTvReminders(baseUrl, effectiveAllowed);
   const container = useToastContainer();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [handledKeys, setHandledKeys] = useState<ReadonlySet<string>>(() => new Set());
 
   // Dismissals belong to one viewer on one gateway.
-  const scopeKey = `${auth?.user?.id ?? ""}|${profile?.id ?? ""}|${baseUrl ?? ""}|${allowed ? "1" : "0"}`;
+  const scopeKey = `${viewerKey}|${baseUrl ?? ""}|${effectiveAllowed ? "1" : "0"}`;
   const [handledScopeKey, setHandledScopeKey] = useState(scopeKey);
   if (handledScopeKey !== scopeKey) {
     setHandledScopeKey(scopeKey);
@@ -53,7 +57,7 @@ export function ReminderToastHost() {
 
   // Check right away when reminders load or change, then on an interval.
   useEffect(() => {
-    if (!allowed || !data) {
+    if (!effectiveAllowed || !data) {
       return;
     }
     const check = () => setNowMs(Date.now());
@@ -63,21 +67,21 @@ export function ReminderToastHost() {
       window.clearTimeout(immediate);
       window.clearInterval(interval);
     };
-  }, [allowed, data]);
+  }, [data, effectiveAllowed]);
 
   useEffect(() => {
-    if (!allowed) {
+    if (!effectiveAllowed) {
       return;
     }
     const interval = window.setInterval(() => void refetch(), REMINDER_SYNC_INTERVAL_MS);
     return () => window.clearInterval(interval);
-  }, [allowed, refetch]);
+  }, [effectiveAllowed, refetch]);
 
-  const due = allowed ? findDueReminders(data?.reminders ?? [], nowMs, handledKeys) : [];
+  const due = effectiveAllowed ? findDueReminders(data?.reminders ?? [], nowMs, handledKeys) : [];
   // The channel list is large, so load it only when a toast needs a channel name.
-  const channelsQuery = useLiveTvChannels(baseUrl, allowed && due.length > 0);
+  const channelsQuery = useLiveTvChannels(baseUrl, effectiveAllowed && due.length > 0);
 
-  if (!allowed) {
+  if (!effectiveAllowed) {
     return null;
   }
 
@@ -88,7 +92,7 @@ export function ReminderToastHost() {
   return (
     <>
       <FollowReminderSyncHost
-        allowed={allowed}
+        allowed={effectiveAllowed}
         baseUrl={baseUrl}
         userId={auth?.user?.id ?? null}
         profileId={profile?.id ?? null}

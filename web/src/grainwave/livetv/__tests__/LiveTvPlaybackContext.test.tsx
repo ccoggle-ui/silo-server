@@ -682,6 +682,54 @@ describe("LiveTvPlaybackContext", () => {
     });
   });
 
+  it.each([
+    [
+      "impersonation",
+      () => {
+        mockAuthState = { user: makeUser(), isImpersonating: true };
+      },
+    ],
+    [
+      "sign-out",
+      () => {
+        mockAuthState = { user: null, isImpersonating: false };
+      },
+    ],
+  ])("tears down stream and clears caches on %s", async (_label, applyTransition) => {
+    mockIssueHlsStream.mockResolvedValue({
+      url: `${BASE_URL}/hls/token-1/master.m3u8`,
+      expiresAt: futureIso(8),
+      variant: "source",
+    });
+    queryClient.setQueryData(liveTvKeys.channels(BASE_URL), {
+      etag: "etag-1",
+      groups: [],
+      channels: [CHANNEL_1],
+    });
+
+    const { result, rerender } = renderHook(() => useLiveTvPlayback(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await act(async () => {
+      await result.current.tuneChannel(BASE_URL, CHANNEL_1);
+    });
+
+    applyTransition();
+    rerender();
+
+    await waitFor(() => {
+      expect(mockDeleteHlsSession).toHaveBeenCalledWith(
+        `${BASE_URL}/hls/token-1/master.m3u8`,
+        undefined,
+      );
+      expect(mockClearGatewayEtagCache).toHaveBeenCalledTimes(1);
+      expect(queryClient.getQueryData(liveTvKeys.channels(BASE_URL))).toBeUndefined();
+      expect(result.current.status).toBe("idle");
+      expect(result.current.lastChannelId).toBeNull();
+    });
+  });
+
   it("sends a keepalive DELETE on window pagehide during an active stream", async () => {
     mockIssueHlsStream.mockResolvedValue({
       url: `${BASE_URL}/hls/token-pagehide/master.m3u8`,

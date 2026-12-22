@@ -127,6 +127,8 @@ export interface FollowReminderSyncSnapshot {
   tz: string;
 }
 
+type PassOutcome = "done" | "refetched_after_412";
+
 function isPreconditionFailed(error: unknown): boolean {
   return error instanceof GatewayProblemError && error.status === 412;
 }
@@ -251,9 +253,19 @@ export class FollowReminderSyncController {
       while (nextSnapshot && this.isCurrent(myGen)) {
         const current = nextSnapshot;
         nextSnapshot = null;
-        await this.runPass(current, baseUrl, myGen, abortController.signal);
+        const outcome = await this.runPass(current, baseUrl, myGen, abortController.signal);
         if (!this.isCurrent(myGen)) {
           break;
+        }
+        if (outcome === "refetched_after_412") {
+          // Retry at most once per pass after a 412 refetch so remaining creates and moves run
+          // right away with the fresh etag, while repeated 412s cannot loop.
+          const retrySnapshot = this.queuedSnapshot ?? current;
+          this.queuedSnapshot = null;
+          await this.runPass(retrySnapshot, baseUrl, myGen, abortController.signal);
+          if (!this.isCurrent(myGen)) {
+            break;
+          }
         }
         if (this.queuedSnapshot) {
           nextSnapshot = this.queuedSnapshot;
@@ -274,13 +286,13 @@ export class FollowReminderSyncController {
     baseUrl: string,
     myGen: number,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<PassOutcome> {
     const nowMs = this.clockMs();
     this.pruneInMemoryHandled(nowMs);
 
     const initialReminders = this.deps.getLatestReminders(baseUrl);
     if (!initialReminders) {
-      return;
+      return "done";
     }
 
     const detailCache = new Map<string, SportsGameChannelDto[] | null>();
@@ -317,11 +329,11 @@ export class FollowReminderSyncController {
 
     for (const game of createPlan.gamesToCreate) {
       if (!this.isCurrent(myGen)) {
-        return;
+        return "done";
       }
       const channels = await loadChannels(game.id);
       if (!this.isCurrent(myGen)) {
-        return;
+        return "done";
       }
       const reminder = channels
         ? buildGameReminder(game, channels, snapshot.teamChannelsEnabled)
@@ -333,7 +345,7 @@ export class FollowReminderSyncController {
 
       const latest = this.deps.getLatestReminders(baseUrl);
       if (!latest) {
-        return;
+        return "done";
       }
       if (isGameHandled(game, new Set(this.handledGames.keys()))) {
         continue;
@@ -347,7 +359,7 @@ export class FollowReminderSyncController {
       try {
         const updated = await this.deps.createReminder(baseUrl, reminder, latest.etag);
         if (!this.isCurrent(myGen)) {
-          return;
+          return "done";
         }
         this.deps.onRemindersUpdated(baseUrl, updated);
         const startMs = parseReminderStartMs(game.startUtc) ?? nowMs;
@@ -355,23 +367,23 @@ export class FollowReminderSyncController {
         this.createRetryAtMs.delete(game.id);
       } catch (error: unknown) {
         if (!this.isCurrent(myGen)) {
-          return;
+          return "done";
         }
         if (isPreconditionFailed(error)) {
-          await this.handlePreconditionFailed(baseUrl, myGen, signal);
-          return;
+          const refetched = await this.handlePreconditionFailed(baseUrl, myGen, signal);
+          return refetched ? "refetched_after_412" : "done";
         }
         this.createRetryAtMs.set(game.id, nowMs + FOLLOW_REMINDER_RETRY_MS);
       }
     }
 
     if (!this.isCurrent(myGen) || !snapshot.teamChannelsEnabled) {
-      return;
+      return "done";
     }
 
     const beforeMoves = this.deps.getLatestReminders(baseUrl);
     if (!beforeMoves) {
-      return;
+      return "done";
     }
 
     const moveCandidates = planFollowReminderMoves({
@@ -385,12 +397,12 @@ export class FollowReminderSyncController {
 
     for (const candidate of moveCandidates) {
       if (!this.isCurrent(myGen)) {
-        return;
+        return "done";
       }
       const { channel, reminders: onChannel } = candidate;
       const channels = await loadChannels(channel.gameId);
       if (!this.isCurrent(myGen)) {
-        return;
+        return "done";
       }
       if (!channels) {
         this.moveRetryAtMs.set(channel.key, nowMs + FOLLOW_REMINDER_RETRY_MS);
@@ -411,11 +423,11 @@ export class FollowReminderSyncController {
       let refused = false;
       for (const reminder of onChannel) {
         if (!this.isCurrent(myGen)) {
-          return;
+          return "done";
         }
         const latest = this.deps.getLatestReminders(baseUrl);
         if (!latest) {
-          return;
+          return "done";
         }
         // Removed or changed while channels were read: writing it now would bring it back.
         if (!latest.reminders.some((existing) => isSameReminder(existing, reminder))) {
@@ -425,17 +437,17 @@ export class FollowReminderSyncController {
         try {
           const updated = await this.deps.createReminder(baseUrl, nextReminder, latest.etag);
           if (!this.isCurrent(myGen)) {
-            return;
+            return "done";
           }
           this.deps.onRemindersUpdated(baseUrl, updated);
           moved = true;
         } catch (error: unknown) {
           if (!this.isCurrent(myGen)) {
-            return;
+            return "done";
           }
           if (isPreconditionFailed(error)) {
-            await this.handlePreconditionFailed(baseUrl, myGen, signal);
-            return;
+            const refetched = await this.handlePreconditionFailed(baseUrl, myGen, signal);
+            return refetched ? "refetched_after_412" : "done";
           }
           refused = true;
         }
@@ -449,22 +461,25 @@ export class FollowReminderSyncController {
         this.moveRetryAtMs.delete(channel.key);
       }
     }
+
+    return "done";
   }
 
   private async handlePreconditionFailed(
     baseUrl: string,
     myGen: number,
     signal: AbortSignal,
-  ): Promise<void> {
-    this.queuedSnapshot = null;
+  ): Promise<boolean> {
     try {
       const fresh = await this.deps.refetchReminders(baseUrl, signal);
       if (!this.isCurrent(myGen)) {
-        return;
+        return false;
       }
       this.deps.onRemindersUpdated(baseUrl, fresh);
+      return true;
     } catch {
       // Errors stay silent; the next pass will retry.
+      return false;
     }
   }
 }
