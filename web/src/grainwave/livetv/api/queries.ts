@@ -269,7 +269,7 @@ export function useToggleLiveTvFavorite(baseUrl: string | null) {
       const isFavorite = existingIds.includes(id);
       if (!isFavorite && existingIds.length >= MAX_FAVORITE_IDS) {
         throw new Error(
-          `You can have up to ${MAX_FAVORITE_IDS} favourites. Remove one to add another.`,
+          `You can have up to ${MAX_FAVORITE_IDS} favorites. Remove one to add another.`,
         );
       }
       const nextIds = isFavorite ? existingIds.filter((item) => item !== id) : [...existingIds, id];

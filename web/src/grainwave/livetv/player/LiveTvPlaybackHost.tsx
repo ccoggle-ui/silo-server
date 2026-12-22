@@ -97,7 +97,7 @@ function ForegroundControls({ engine, containerRef, baseUrl, channel }: Foregrou
   const handleToggleFavorite = useCallback(
     (channelId: number) => {
       toggleFavorite(channelId, {
-        onError: (error) => showErrorToast(error.message || "Could not update favourites"),
+        onError: (error) => showErrorToast(error.message || "Could not update favorites"),
       });
     },
     [toggleFavorite],

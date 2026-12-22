@@ -39,7 +39,7 @@ describe("useToggleLiveTvFavorite", () => {
     queryClient.setQueryData(liveTvKeys.favorites(baseUrl), { etag: "f1", channelIds: full });
 
     await expect(toggle(42)).rejects.toThrow(
-      `You can have up to ${MAX_FAVORITE_IDS} favourites. Remove one to add another.`,
+      `You can have up to ${MAX_FAVORITE_IDS} favorites. Remove one to add another.`,
     );
     expect(saveFavorites).not.toHaveBeenCalled();
   });

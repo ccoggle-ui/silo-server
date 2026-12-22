@@ -7,7 +7,8 @@ import { useLiveTvAccess, useLiveTvChannels, useLiveTvRecordings } from "../api/
 import { RecordingPlayer } from "../player/RecordingPlayer";
 import { describeRecordingError } from "../player/recordingPlayback";
 
-const STAGE_CLASS = "h-[calc(100dvh-2rem)] min-h-[420px] w-full rounded-xl";
+const STAGE_CLASS =
+  "h-[calc(100dvh-2rem)] lg:h-[calc(100dvh-4rem)] min-h-[420px] w-full rounded-xl";
 
 const ACTION_CLASS =
   "inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none";

@@ -304,7 +304,10 @@ function ReorderRow({
       </button>
 
       <div className={cn("min-w-0 flex-1", item.dimmed && "opacity-60")}>
-        <span className="text-foreground block truncate text-sm font-medium" title={item.name}>
+        <span
+          className="text-foreground line-clamp-2 text-sm font-medium break-words sm:line-clamp-1"
+          title={item.name}
+        >
           {item.name}
         </span>
         {item.detail ? (

@@ -969,10 +969,11 @@ export function TvGuidePage() {
                 style={{ width: `${TIMELINE_WIDTH_PX}px` }}
               >
                 {timeTicks.map((tick) => {
+                  // The Now line would cross this label; its badge sits above the labels.
                   const isNearNow =
                     isNowInWindow &&
-                    (Math.abs(tick.offsetPx - nowOffsetPx) < 44 ||
-                      (nowOffsetPx >= tick.offsetPx - 24 && nowOffsetPx <= tick.offsetPx + 68));
+                    nowOffsetPx >= tick.offsetPx &&
+                    nowOffsetPx <= tick.offsetPx + 68;
                   return (
                     <div
                       key={tick.offsetPx}

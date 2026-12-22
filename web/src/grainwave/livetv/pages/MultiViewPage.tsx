@@ -164,7 +164,7 @@ function MultiViewGrid({ baseUrl, profileId, lineup }: MultiViewGridProps) {
     <div
       ref={containerRef}
       tabIndex={-1}
-      className="bg-background flex w-full min-w-0 flex-col gap-3 outline-none md:h-[calc(100dvh-2rem)] md:min-h-[420px] [&:fullscreen]:overflow-y-auto [&:fullscreen]:p-3"
+      className="bg-background flex w-full min-w-0 flex-col gap-3 outline-none md:h-[calc(100dvh-2rem)] md:min-h-[420px] lg:h-[calc(100dvh-4rem)] [&:fullscreen]:overflow-y-auto [&:fullscreen]:p-3"
     >
       <header className="flex items-center gap-2">
         <Button asChild variant="ghost" size="icon-sm">
@@ -185,7 +185,7 @@ function MultiViewGrid({ baseUrl, profileId, lineup }: MultiViewGridProps) {
             onClick={() => openPicker(null)}
           >
             <Plus aria-hidden="true" />
-            Add channel
+            <span className="max-sm:sr-only">Add channel</span>
           </Button>
           <Button
             type="button"

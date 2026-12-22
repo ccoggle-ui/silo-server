@@ -9,7 +9,7 @@ export function MultiViewSkeleton() {
     <div
       aria-busy="true"
       aria-label="Loading multi-view"
-      className="grid w-full grid-cols-1 gap-3 md:h-[calc(100dvh-2rem)] md:grid-cols-2 md:grid-rows-2"
+      className="grid w-full grid-cols-1 gap-3 md:h-[calc(100dvh-2rem)] md:grid-cols-2 md:grid-rows-2 lg:h-[calc(100dvh-4rem)]"
     >
       {Array.from({ length: MAX_MULTI_VIEW_TILES }, (_, index) => (
         <Skeleton key={index} className="aspect-video rounded-xl md:aspect-auto" />

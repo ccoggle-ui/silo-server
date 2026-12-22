@@ -71,7 +71,7 @@ export function LiveTvWatchPage() {
 
   if (access.isLoading || (baseUrl && channelsQuery.isLoading && !channel)) {
     return (
-      <div className="flex h-[calc(100dvh-2rem)] min-h-[420px] w-full flex-col items-center justify-center gap-3 rounded-xl bg-black text-white">
+      <div className="flex h-[calc(100dvh-2rem)] min-h-[420px] w-full flex-col items-center justify-center gap-3 rounded-xl bg-black text-white lg:h-[calc(100dvh-4rem)]">
         <Loader2 className="h-8 w-8 animate-spin text-white/80" />
         <p className="text-sm text-white/75">Loading channel...</p>
       </div>
@@ -80,7 +80,7 @@ export function LiveTvWatchPage() {
 
   if (!access.allowed || !baseUrl) {
     return (
-      <div className="flex h-[calc(100dvh-2rem)] min-h-[420px] w-full flex-col items-center justify-center gap-4 rounded-xl bg-zinc-950 p-6 text-center text-white">
+      <div className="flex h-[calc(100dvh-2rem)] min-h-[420px] w-full flex-col items-center justify-center gap-4 rounded-xl bg-zinc-950 p-6 text-center text-white lg:h-[calc(100dvh-4rem)]">
         <AlertCircle className="h-10 w-10 text-amber-400" />
         <div>
           <h1 className="text-lg font-semibold">Live TV unavailable</h1>
@@ -106,7 +106,7 @@ export function LiveTvWatchPage() {
 
   if (channelsQuery.isError && !channel) {
     return (
-      <div className="flex h-[calc(100dvh-2rem)] min-h-[420px] w-full flex-col items-center justify-center gap-4 rounded-xl bg-zinc-950 p-6 text-center text-white">
+      <div className="flex h-[calc(100dvh-2rem)] min-h-[420px] w-full flex-col items-center justify-center gap-4 rounded-xl bg-zinc-950 p-6 text-center text-white lg:h-[calc(100dvh-4rem)]">
         <AlertCircle className="h-10 w-10 text-red-400" />
         <div>
           <h1 className="text-lg font-semibold">Unable to load channels</h1>
@@ -128,7 +128,7 @@ export function LiveTvWatchPage() {
 
   if (!channel) {
     return (
-      <div className="flex h-[calc(100dvh-2rem)] min-h-[420px] w-full flex-col items-center justify-center gap-4 rounded-xl bg-zinc-950 p-6 text-center text-white">
+      <div className="flex h-[calc(100dvh-2rem)] min-h-[420px] w-full flex-col items-center justify-center gap-4 rounded-xl bg-zinc-950 p-6 text-center text-white lg:h-[calc(100dvh-4rem)]">
         <AlertCircle className="h-10 w-10 text-white/60" />
         <div>
           <h1 className="text-lg font-semibold">Channel not found</h1>
@@ -152,7 +152,7 @@ export function LiveTvWatchPage() {
   return (
     <div
       ref={setForegroundSlot}
-      className="h-[calc(100dvh-2rem)] min-h-[420px] w-full rounded-xl bg-black"
+      className="h-[calc(100dvh-2rem)] min-h-[420px] w-full rounded-xl bg-black lg:h-[calc(100dvh-4rem)]"
     />
   );
 }
