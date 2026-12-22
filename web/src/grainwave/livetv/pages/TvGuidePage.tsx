@@ -103,24 +103,44 @@ function getChunkProgrammesByChannel(
   const chunkProgrammes = data.programmes;
   if (chunkProgrammes) {
     for (const [channelKey, items] of Object.entries(chunkProgrammes)) {
-      const timed: { item: GuideProgrammeDto; startMs: number }[] = [];
+      const timed: { item: GuideProgrammeDto; startMs: number; endMs: number; score: number }[] =
+        [];
       for (const item of items ?? []) {
         const startMs = Date.parse(item.start);
         const endMs = Date.parse(item.end);
         if (
           Number.isFinite(startMs) &&
           Number.isFinite(endMs) &&
+          endMs > startMs &&
           endMs > windowStartMs &&
           startMs < windowEndMs
         ) {
-          timed.push({ item, startMs });
+          const score =
+            (item.isLive ? 4 : 0) +
+            (item.desc?.trim() ? 2 : 0) +
+            ((item.category?.length ?? 0) > 0 ? 1 : 0) +
+            Math.min(item.title.length, 80) / 100;
+          timed.push({ item, startMs, endMs, score });
         }
       }
-      timed.sort((a, b) => a.startMs - b.startMs);
-      map.set(
-        channelKey,
-        timed.map((entry) => entry.item),
-      );
+      timed.sort((a, b) => a.startMs - b.startMs || b.score - a.score || b.endMs - a.endMs);
+      const deduped: GuideProgrammeDto[] = [];
+      let lastEndMs = Number.NEGATIVE_INFINITY;
+      for (const entry of timed) {
+        const durationMs = entry.endMs - entry.startMs;
+        if (entry.endMs <= lastEndMs) {
+          continue;
+        }
+        if (entry.startMs < lastEndMs) {
+          const overlapMs = lastEndMs - entry.startMs;
+          if (overlapMs >= durationMs * 0.5) {
+            continue;
+          }
+        }
+        deduped.push(entry.item);
+        lastEndMs = Math.max(lastEndMs, entry.endMs);
+      }
+      map.set(channelKey, deduped);
     }
   }
 
@@ -486,7 +506,7 @@ export function TvGuidePage() {
         return;
       }
       const offsetPx = ((targetMs - startMs) / 3_600_000) * HOUR_WIDTH_PX;
-      const leadInPx = window.innerWidth >= 640 ? 52 : 20;
+      const leadInPx = window.innerWidth >= 640 ? 64 : 56;
       container.scrollTo({
         left: Math.max(0, offsetPx - leadInPx),
         behavior,
@@ -1059,8 +1079,19 @@ export function TvGuidePage() {
                         rowProgrammes.map((programme, progIndex) => {
                           const rawStartMs = Date.parse(programme.start);
                           const rawEndMs = Date.parse(programme.end);
-                          const clippedStartMs = Math.max(rawStartMs, windowStartMs);
+                          const prevProgramme = progIndex > 0 ? rowProgrammes[progIndex - 1] : null;
+                          const prevEndMs = prevProgramme
+                            ? Date.parse(prevProgramme.end)
+                            : windowStartMs;
+                          const clippedStartMs = Math.max(
+                            rawStartMs,
+                            windowStartMs,
+                            Number.isFinite(prevEndMs) ? prevEndMs : windowStartMs,
+                          );
                           const clippedEndMs = Math.min(rawEndMs, windowEndMs);
+                          if (clippedEndMs <= clippedStartMs) {
+                            return null;
+                          }
                           const leftPx =
                             ((clippedStartMs - windowStartMs) / 3_600_000) * HOUR_WIDTH_PX;
                           const widthPx = Math.max(
@@ -1123,12 +1154,18 @@ export function TvGuidePage() {
                                     {widthPx >= 112 ? (
                                       <div className="flex shrink-0 items-center gap-1">
                                         {programme.isLive ? (
-                                          <Badge
-                                            variant="destructive"
-                                            className="h-4 px-1 py-0 text-[0.625rem]"
-                                          >
-                                            LIVE
-                                          </Badge>
+                                          isAiring ? (
+                                            <Badge
+                                              variant="destructive"
+                                              className="h-4 px-1 py-0 text-[0.625rem]"
+                                            >
+                                              LIVE
+                                            </Badge>
+                                          ) : (
+                                            <Badge className="border-destructive/40 bg-destructive/10 text-destructive h-4 border px-1 py-0 text-[0.625rem]">
+                                              LIVE
+                                            </Badge>
+                                          )
                                         ) : null}
                                         {programme.isNew ? (
                                           <Badge className="bg-info/20 text-info-label border-info/30 h-4 border px-1 py-0 text-[0.625rem]">

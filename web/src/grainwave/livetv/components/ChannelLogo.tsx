@@ -19,9 +19,13 @@ const SIZE_CLASSES: Record<NonNullable<ChannelLogoProps["size"]>, string> = {
 };
 
 function getChannelMonogram(name: string): string {
-  const words = name
-    .trim()
-    .split(/[\s\-_/]+/)
+  const cleaned = name
+    .replace(/^\s*\[[^\]]+\]\s*/g, "")
+    .replace(/^\s*(?:US|USA|UK|CA)\s*[:|]\s*/i, "")
+    .trim();
+  const source = cleaned || name.trim();
+  const words = source
+    .split(/[\s\-_/|]+/)
     .map((part) => part.replace(/[^a-zA-Z0-9]/g, ""))
     .filter(Boolean);
 
@@ -34,7 +38,7 @@ function getChannelMonogram(name: string): string {
     }
   }
 
-  const compact = name.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  const compact = source.replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
   if (compact.length >= 2) {
     return compact.slice(0, 2);
   }
@@ -49,8 +53,7 @@ export function ChannelLogo({ baseUrl, channel, size = "md", className }: Channe
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   const showImage = Boolean(resolvedSrc) && failedSrc !== resolvedSrc;
-  const fallbackLabel =
-    channel.number != null ? String(channel.number) : getChannelMonogram(channel.name);
+  const fallbackLabel = getChannelMonogram(channel.name);
 
   return (
     <div
