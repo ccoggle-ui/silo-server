@@ -134,8 +134,9 @@ function ForegroundControls({ engine, containerRef, baseUrl, channel }: Foregrou
 type HostMode = "foreground" | "bar" | "hidden";
 
 const ROOT_CLASSES: Record<HostMode, string> = {
-  // Moves with the page while the sidebar collapses: same distance, same clock.
-  foreground: "follows-sidebar-collapse absolute z-10",
+  // Moves with the page while the sidebar collapses: same distance, same clock. Above the page
+  // content's z-10, which comes later in the DOM.
+  foreground: "follows-sidebar-collapse absolute z-20",
   // Placed like WatchPlaybackBar, which explains the offsets.
   bar: "follows-sidebar-collapse pointer-events-none fixed start-[calc(var(--app-sidebar-offset,0px)+0.75rem)] end-3 bottom-3 z-40 flex justify-center [--sidebar-follow-shift:98px]",
   hidden: "pointer-events-none fixed start-0 top-0 size-px overflow-hidden opacity-0",

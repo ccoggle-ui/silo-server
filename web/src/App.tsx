@@ -1063,12 +1063,13 @@ function AppShell() {
                           <RouteAnnouncer />
                           <QueryCacheManager />
                           <AppChrome />
+                          {/* First, so Tab reaches it without crossing the endless channel list. */}
+                          <LiveTvPlaybackHostLoader />
                           <Suspense fallback={<RouteLoading />}>
                             <Outlet />
                           </Suspense>
                           <WatchPlaybackHost />
                           <WatchPlaybackBar />
-                          <LiveTvPlaybackHostLoader />
                           <Suspense fallback={null}>
                             <LiveTvReminderToastHost />
                           </Suspense>
