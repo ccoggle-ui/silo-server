@@ -207,7 +207,8 @@ export function useTeamFollows(baseUrl: string | null) {
   };
 }
 
-function getTeamMonogram(abbr: string | undefined, name: string): string {
+/** The initials that stand in for a missing logo. */
+export function getTeamMonogram(abbr: string | undefined, name: string): string {
   const cleaned = (abbr ?? "").replace(/[^\p{L}\p{N}]/gu, "").toUpperCase();
   if (cleaned.length >= 2) {
     return cleaned.slice(0, 4);

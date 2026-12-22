@@ -90,12 +90,12 @@ export function describeRecordingError(err: unknown): string {
 
 export function getSportsHideScores(): boolean {
   if (typeof window === "undefined") {
-    return false;
+    return true;
   }
   try {
-    return window.localStorage.getItem(SPORTS_HIDE_SCORES_STORAGE_KEY) === "true";
+    return window.localStorage.getItem(SPORTS_HIDE_SCORES_STORAGE_KEY) !== "false";
   } catch {
-    return false;
+    return true;
   }
 }
 

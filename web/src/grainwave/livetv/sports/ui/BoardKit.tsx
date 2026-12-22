@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useId, type ComponentProps, type ReactNode } from "react";
+import { Link } from "react-router";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { BOARD_FOCUS } from "./boardClasses";
+import "./board.css";
+
+/**
+ * The dark slate a sports screen is drawn on, out to the edges of the page. Its content sizes
+ * itself with `/board` container queries, which also follow the text size.
+ */
+export function BoardSurface({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        // The page header sits 1.25rem above, and the page adds its own padding below.
+        "sports-board -mx-(--page-gutter,0px) -mt-5 -mb-4 min-h-[70dvh] px-(--page-gutter,1rem) pt-4 pb-10 lg:-mb-8",
+        className,
+      )}
+    >
+      <div className="@container/board">{children}</div>
+    </div>
+  );
+}
+
+/** The pulsing dot of something live. Decorative: say "live" in text next to it. */
+export function LiveDot({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("board-pulse size-2 shrink-0 rounded-full bg-(--board-live-dot)", className)}
+    />
+  );
+}
+
+/** The red badge. Its dot is still: white that fades on red turns pink. */
+export function LiveBadge({ label = "Live" }: { label?: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-2 bg-(--board-live) px-2.5 py-0.5 text-sm font-bold tracking-[0.14em] text-white uppercase">
+      <span aria-hidden="true" className="size-2 rounded-full bg-white" />
+      {label}
+    </span>
+  );
+}
+
+export interface BoardSectionProps {
+  title: string;
+  /** Puts the live dot before the title. */
+  live?: boolean;
+  /** A control at the end of the header line. */
+  action?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}
+
+/** A titled part of a board: a named region with a small uppercase header. */
+export function BoardSection({ title, live, action, className, children }: BoardSectionProps) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className={cn("min-w-0 space-y-2", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <h3
+          id={headingId}
+          className="text-muted-foreground flex items-center gap-2 text-sm leading-6 font-bold tracking-[0.16em] uppercase"
+        >
+          {live ? <LiveDot /> : null}
+          {title}
+        </h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export interface BoardButtonProps extends Omit<
+  ComponentProps<typeof Button>,
+  "variant" | "size" | "asChild"
+> {
+  /** "solid" is white: the one action a block is about, or a switch that is on. */
+  tone?: "raised" | "solid";
+  /** Makes it a link to this route. */
+  to?: string;
+}
+
+/** A square uppercase button, at least 44 px in both directions. */
+export function BoardButton({
+  tone = "raised",
+  to,
+  className,
+  children,
+  ...props
+}: BoardButtonProps) {
+  const classes = cn(
+    "h-auto min-h-11 min-w-11 rounded-none px-3.5 py-2 text-[0.9375rem] leading-tight font-bold tracking-wider whitespace-normal uppercase focus-visible:ring-0",
+    BOARD_FOCUS,
+    tone === "raised" && "hover:bg-(--board-raised-hover)",
+    className,
+  );
+  const variant = tone === "solid" ? "default" : "secondary";
+  if (to !== undefined) {
+    return (
+      <Button asChild variant={variant} className={classes} {...props}>
+        <Link to={to}>{children}</Link>
+      </Button>
+    );
+  }
+  return (
+    <Button type="button" variant={variant} className={classes} {...props}>
+      {children}
+    </Button>
+  );
+}
+
+/** What a board says when it has nothing to list. */
+export function BoardNotice({
+  icon,
+  title,
+  detail,
+  action,
+}: {
+  icon: ReactNode;
+  title: string;
+  detail?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div role="status" className="bg-card flex flex-col items-center gap-4 px-6 py-12 text-center">
+      <span aria-hidden="true" className="text-muted-foreground [&_svg]:size-8">
+        {icon}
+      </span>
+      <div className="space-y-1">
+        <p className="text-xl leading-snug font-bold wrap-anywhere">{title}</p>
+        {detail ? (
+          <p className="text-muted-foreground max-w-md text-base wrap-anywhere">{detail}</p>
+        ) : null}
+      </div>
+      {action}
+    </div>
+  );
+}

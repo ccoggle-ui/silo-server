@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GatewayProblemError, GatewayUnreachableError } from "../api/gatewayClient";
 import {
   buildFmp4SeekUrl,
@@ -100,11 +100,22 @@ describe("sports hide scores preference", () => {
     window.localStorage.clear();
   });
 
-  it("defaults to showing scores and persists changes", () => {
-    expect(getSportsHideScores()).toBe(false);
-    setSportsHideScores(true);
+  it("defaults to hiding scores and persists changes", () => {
     expect(getSportsHideScores()).toBe(true);
     setSportsHideScores(false);
     expect(getSportsHideScores()).toBe(false);
+    setSportsHideScores(true);
+    expect(getSportsHideScores()).toBe(true);
+  });
+
+  it("defaults to hiding scores when storage throws", () => {
+    const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    try {
+      expect(getSportsHideScores()).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
