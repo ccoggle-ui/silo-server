@@ -223,6 +223,82 @@ describe("LiveTvPlaybackContext", () => {
     expect(result.current.hlsUrl).toBe(`${BASE_URL}/hls/token-2/master.m3u8`);
   });
 
+  it("waits for the outgoing DELETE when playback stops right after a channel change", async () => {
+    mockIssueHlsStream.mockResolvedValue({
+      url: `${BASE_URL}/hls/token-1/master.m3u8`,
+      expiresAt: futureIso(8),
+      variant: "source",
+    });
+    const deleteDeferred = deferred<boolean>();
+    mockDeleteHlsSession.mockReturnValue(deleteDeferred.promise);
+    const { result } = renderHook(() => useLiveTvPlayback(), {
+      wrapper: createWrapper(queryClient),
+    });
+    await act(async () => {
+      await result.current.tuneChannel(BASE_URL, CHANNEL_1);
+    });
+
+    let stopped = false;
+    await act(async () => {
+      void result.current.tuneChannel(BASE_URL, CHANNEL_2);
+      void result.current.stopPlayback().then(() => {
+        stopped = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(mockDeleteHlsSession).toHaveBeenCalledTimes(1);
+    expect(stopped).toBe(false);
+
+    await act(async () => {
+      deleteDeferred.resolve(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(stopped).toBe(true);
+    expect(mockIssueHlsStream).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a pending 503 retry once the stream is renewed", async () => {
+    vi.useFakeTimers();
+    try {
+      let issued = 0;
+      mockIssueHlsStream.mockImplementation(async () => {
+        issued += 1;
+        return {
+          url: `${BASE_URL}/hls/token-${issued}/master.m3u8`,
+          expiresAt: futureIso(8),
+          variant: "source",
+        };
+      });
+      const { result } = renderHook(() => useLiveTvPlayback(), {
+        wrapper: createWrapper(queryClient),
+      });
+      await act(async () => {
+        await result.current.tuneChannel(BASE_URL, CHANNEL_1);
+      });
+      act(() => {
+        result.current.reportPlaybackFailure({
+          kind: "UNAVAILABLE",
+          retryAfterMs: 9 * 3_600_000,
+        });
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8 * 3_600_000 - 1_000);
+      });
+      expect(issued).toBe(2);
+      act(() => {
+        result.current.reportPlaybackPlaying();
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2 * 3_600_000);
+      });
+      expect(result.current.status).toBe("playing");
+      expect(issued).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["resolves", "rejects"])(
     "waits to tune until a registered slot release %s",
     async (outcome) => {

@@ -317,16 +317,10 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
       preserveSupportsFlag: boolean;
     }): Promise<void> => {
       const { gen, baseUrl, channel, variant, isRetryOrRenewal, preserveSupportsFlag } = params;
-      const urlToDelete = takeActiveHlsUrl();
+      // Strict DELETE-before-POST: the release is queued first, and a stop can already wait on it.
+      void releaseActiveSession();
 
       return enqueueSessionOp(async () => {
-        // Strict DELETE-before-POST, serialized with any in-flight issuance/orphan cleanup.
-        if (urlToDelete) {
-          const deletePromise = deleteHlsSession(urlToDelete, undefined);
-          pendingDeleteRef.current = deletePromise.catch(() => false);
-          await deletePromise;
-        }
-
         if (generationRef.current !== gen) {
           return;
         }
@@ -374,7 +368,7 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
         scheduleRenewalRef.current(gen, baseUrl, channel, actualVariant, response.expiresAt);
       });
     },
-    [enqueueSessionOp, takeActiveHlsUrl],
+    [enqueueSessionOp, releaseActiveSession],
   );
 
   const scheduleRenewal = useCallback(
@@ -397,6 +391,11 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
         renewalTimerRef.current = null;
         if (generationRef.current !== gen) {
           return;
+        }
+        // The renewed stream replaces the one a pending retry was waiting for.
+        if (retryTimerRef.current !== null) {
+          clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = null;
         }
         // Detach hls.js from the outgoing URL before issuing DELETE + renewal POST.
         setState((prev) => {
