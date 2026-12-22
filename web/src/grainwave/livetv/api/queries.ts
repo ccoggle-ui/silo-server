@@ -4,15 +4,25 @@ import { useOptionalAuth } from "@/hooks/useAuth";
 import { useCurrentProfile } from "@/hooks/useCurrentProfile";
 import { discoverGatewayBaseUrl, type GatewayDiscoverySource } from "./discovery";
 import {
+  addFollow,
   createReminder,
+  deleteRecording,
   deleteReminder,
   fetchChannels,
   fetchFavorites,
+  fetchFollows,
   fetchGuideChunk,
   fetchMe,
   fetchNow,
+  fetchRecordings,
   fetchReminders,
+  fetchSportsCalendar,
+  fetchSportsGameDetail,
+  fetchSportsGameEnrichment,
+  fetchSportsLive,
+  fetchSportsSchedule,
   GatewayProblemError,
+  removeFollow,
   saveFavorites,
   scheduleRecording,
   searchLiveTv,
@@ -20,15 +30,21 @@ import {
 import { getLiveTvAccessBlockReason, type LiveTvAccessBlockReason } from "./profileAccess";
 import type {
   FavoritesResponse,
+  FollowedTeamDto,
+  FollowsResponse,
   GuideChunkParams,
   MeResponse,
   RemindersResponse,
   ScheduleRecordingInput,
+  SportsCalendarParams,
+  SportsScheduleParams,
   UserReminderDto,
 } from "./types";
 
 const NOW_REFETCH_INTERVAL_MS = 60_000;
 const DISCOVERY_STALE_TIME_MS = 5 * 60_000;
+const RECORDINGS_REFETCH_INTERVAL_MS = 30_000;
+const SPORTS_LIVE_REFETCH_INTERVAL_MS = 20_000;
 
 export const liveTvKeys = {
   all: ["grainwave", "livetv"] as const,
@@ -43,6 +59,25 @@ export const liveTvKeys = {
     [...liveTvKeys.all, "search", baseUrl, query, limit ?? "default"] as const,
   favorites: (baseUrl: string) => [...liveTvKeys.all, "favorites", baseUrl] as const,
   reminders: (baseUrl: string) => [...liveTvKeys.all, "reminders", baseUrl] as const,
+  recordings: (baseUrl: string) => [...liveTvKeys.all, "recordings", baseUrl] as const,
+  follows: (baseUrl: string) => [...liveTvKeys.all, "follows", baseUrl] as const,
+  /** Without `params`, matches every cached schedule window (for invalidation). */
+  sportsSchedule: (baseUrl: string, params?: SportsScheduleParams) =>
+    [...liveTvKeys.all, "sportsSchedule", baseUrl, ...(params ? [params] : [])] as const,
+  sportsLive: (baseUrl: string, tz?: string) =>
+    [...liveTvKeys.all, "sportsLive", baseUrl, tz ?? "default"] as const,
+  sportsCalendar: (baseUrl: string, params: SportsCalendarParams) =>
+    [...liveTvKeys.all, "sportsCalendar", baseUrl, params] as const,
+  /** Without `gameId`, matches every cached game detail (for invalidation). */
+  sportsGameDetail: (baseUrl: string, gameId?: string, tz?: string) =>
+    [
+      ...liveTvKeys.all,
+      "sportsGameDetail",
+      baseUrl,
+      ...(gameId === undefined ? [] : [gameId, tz ?? "default"]),
+    ] as const,
+  sportsGameEnrichment: (baseUrl: string, gameId: string) =>
+    [...liveTvKeys.all, "sportsGameEnrichment", baseUrl, gameId] as const,
 };
 
 export function useLiveTvDiscovery(enabled = true) {
@@ -283,7 +318,40 @@ export function useToggleLiveTvReminder(baseUrl: string | null) {
   });
 }
 
+export function useLiveTvRecordings(baseUrl: string | null, enabled = true) {
+  return useQuery({
+    queryKey: liveTvKeys.recordings(baseUrl ?? ""),
+    queryFn: ({ signal }) => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return fetchRecordings(baseUrl, signal);
+    },
+    enabled: Boolean(baseUrl) && enabled,
+    refetchInterval: RECORDINGS_REFETCH_INTERVAL_MS,
+  });
+}
+
+export function useDeleteLiveTvRecording(baseUrl: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (recordingId: string) => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return deleteRecording(baseUrl, recordingId);
+    },
+    // Also refetch on failure: a 404 means the cached list is out of date.
+    onSettled: () => {
+      if (baseUrl) {
+        void queryClient.invalidateQueries({ queryKey: liveTvKeys.recordings(baseUrl) });
+      }
+    },
+  });
+}
+
 export function useScheduleLiveTvRecording(baseUrl: string | null) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: ScheduleRecordingInput) => {
       if (!baseUrl) {
@@ -291,5 +359,163 @@ export function useScheduleLiveTvRecording(baseUrl: string | null) {
       }
       return scheduleRecording(baseUrl, input);
     },
+    onSuccess: () => {
+      if (baseUrl) {
+        void queryClient.invalidateQueries({ queryKey: liveTvKeys.recordings(baseUrl) });
+      }
+    },
+  });
+}
+
+export function useLiveTvFollows(baseUrl: string | null, enabled = true) {
+  return useQuery({
+    queryKey: liveTvKeys.follows(baseUrl ?? ""),
+    queryFn: ({ signal }) => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return fetchFollows(baseUrl, signal);
+    },
+    enabled: Boolean(baseUrl) && enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useToggleLiveTvFollow(baseUrl: string | null) {
+  const queryClient = useQueryClient();
+
+  // Schedule and game detail responses carry a per-user `followed` flag.
+  const invalidateFollowedGames = (gatewayUrl: string) => {
+    void queryClient.invalidateQueries({ queryKey: liveTvKeys.sportsSchedule(gatewayUrl) });
+    void queryClient.invalidateQueries({ queryKey: liveTvKeys.sportsGameDetail(gatewayUrl) });
+  };
+
+  return useMutation({
+    mutationFn: async (follow: FollowedTeamDto): Promise<FollowsResponse> => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      // Toggle against what the user sees, loading only when follows are missing or were
+      // invalidated by a 412 (otherwise the stale etag would conflict again).
+      const current = await queryClient.fetchQuery({
+        queryKey: liveTvKeys.follows(baseUrl),
+        queryFn: ({ signal }) => fetchFollows(baseUrl, signal),
+        staleTime: Infinity,
+      });
+      const exists = current.follows.some(
+        (item) => item.teamKey === follow.teamKey && item.league === follow.league,
+      );
+      if (!exists) {
+        return addFollow(baseUrl, follow, current.etag);
+      }
+      try {
+        return await removeFollow(baseUrl, follow, current.etag);
+      } catch (error: unknown) {
+        // Already removed elsewhere: the requested state holds, so just resync.
+        if (error instanceof GatewayProblemError && error.status === 404) {
+          return fetchFollows(baseUrl);
+        }
+        throw error;
+      }
+    },
+    onSuccess: (data) => {
+      if (baseUrl) {
+        queryClient.setQueryData(liveTvKeys.follows(baseUrl), data);
+        invalidateFollowedGames(baseUrl);
+      }
+    },
+    onError: (error) => {
+      if (baseUrl && error instanceof GatewayProblemError && error.status === 412) {
+        void queryClient.invalidateQueries({ queryKey: liveTvKeys.follows(baseUrl) });
+        invalidateFollowedGames(baseUrl);
+      }
+    },
+  });
+}
+
+export function useSportsSchedule(
+  baseUrl: string | null,
+  params: SportsScheduleParams,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: liveTvKeys.sportsSchedule(baseUrl ?? "", params),
+    queryFn: ({ signal }) => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return fetchSportsSchedule(baseUrl, params, signal);
+    },
+    enabled: Boolean(baseUrl) && enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useSportsLive(baseUrl: string | null, tz?: string, enabled = true) {
+  return useQuery({
+    queryKey: liveTvKeys.sportsLive(baseUrl ?? "", tz),
+    queryFn: ({ signal }) => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return fetchSportsLive(baseUrl, tz, signal);
+    },
+    enabled: Boolean(baseUrl) && enabled,
+    refetchInterval: SPORTS_LIVE_REFETCH_INTERVAL_MS,
+  });
+}
+
+export function useSportsCalendar(
+  baseUrl: string | null,
+  params: SportsCalendarParams,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: liveTvKeys.sportsCalendar(baseUrl ?? "", params),
+    queryFn: ({ signal }) => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return fetchSportsCalendar(baseUrl, params, signal);
+    },
+    enabled: Boolean(baseUrl) && enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useSportsGameDetail(
+  baseUrl: string | null,
+  gameId: string | null,
+  tz?: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: liveTvKeys.sportsGameDetail(baseUrl ?? "", gameId ?? "", tz),
+    queryFn: ({ signal }) => {
+      if (!baseUrl || !gameId) {
+        throw new Error("Live TV gateway URL and game id are required.");
+      }
+      return fetchSportsGameDetail(baseUrl, gameId, tz, signal);
+    },
+    enabled: Boolean(baseUrl) && Boolean(gameId) && enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useSportsGameEnrichment(
+  baseUrl: string | null,
+  gameId: string | null,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: liveTvKeys.sportsGameEnrichment(baseUrl ?? "", gameId ?? ""),
+    queryFn: ({ signal }) => {
+      if (!baseUrl || !gameId) {
+        throw new Error("Live TV gateway URL and game id are required.");
+      }
+      return fetchSportsGameEnrichment(baseUrl, gameId, signal);
+    },
+    enabled: Boolean(baseUrl) && Boolean(gameId) && enabled,
+    staleTime: 5 * 60_000,
   });
 }

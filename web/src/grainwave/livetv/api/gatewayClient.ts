@@ -10,15 +10,27 @@ import { isAllowedGatewayUrlForOrigin, normalizeGatewayBaseUrl } from "./discove
 import type {
   ChannelsResponse,
   FavoritesResponse,
+  FollowedTeamDto,
+  FollowsResponse,
   GatewayProblemBody,
   GuideChunkParams,
   GuideResponse,
   MeResponse,
   NowResponse,
   RecordingDto,
+  RecordingPlayResponse,
+  RecordingsResponse,
+  RecordingVariant,
   RemindersResponse,
   ScheduleRecordingInput,
   SearchResponse,
+  SportsCalendarParams,
+  SportsCalendarResponse,
+  SportsGameDetailResponse,
+  SportsGameEnrichmentResponse,
+  SportsLiveResponse,
+  SportsScheduleParams,
+  SportsScheduleResponse,
   StreamIssuanceResponse,
   StreamVariant,
   UserReminderDto,
@@ -252,6 +264,10 @@ async function executeGatewayRequest<T>(
     throw await parseProblemError(res);
   }
 
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
   const data: T = await res.json();
 
   if (cacheKey && isSessionIdentityCurrent(snapshot)) {
@@ -264,6 +280,16 @@ async function executeGatewayRequest<T>(
   }
 
   return data;
+}
+
+function buildQuerySuffix(params: Record<string, string | number | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") {
+      query.set(key, String(value));
+    }
+  }
+  return query.size > 0 ? `?${query.toString()}` : "";
 }
 
 export function fetchMe(baseUrl: string, signal?: AbortSignal): Promise<MeResponse> {
@@ -375,6 +401,132 @@ export function deleteReminder(
   );
 }
 
+export function fetchFollows(baseUrl: string, signal?: AbortSignal): Promise<FollowsResponse> {
+  return executeGatewayRequest<FollowsResponse>(baseUrl, "/api/v1/me/follows", { signal });
+}
+
+export function addFollow(
+  baseUrl: string,
+  follow: FollowedTeamDto,
+  etag?: string,
+): Promise<FollowsResponse> {
+  return executeGatewayRequest<FollowsResponse>(baseUrl, "/api/v1/me/follows", {
+    method: "POST",
+    headers: etag ? { "If-Match": etag } : undefined,
+    body: { teamKey: follow.teamKey, league: follow.league },
+  });
+}
+
+export function removeFollow(
+  baseUrl: string,
+  follow: FollowedTeamDto,
+  etag?: string,
+): Promise<FollowsResponse> {
+  const query = new URLSearchParams({ teamKey: follow.teamKey, league: follow.league });
+  return executeGatewayRequest<FollowsResponse>(baseUrl, `/api/v1/me/follows?${query.toString()}`, {
+    method: "DELETE",
+    headers: etag ? { "If-Match": etag } : undefined,
+  });
+}
+
+export function fetchSportsSchedule(
+  baseUrl: string,
+  params: SportsScheduleParams,
+  signal?: AbortSignal,
+): Promise<SportsScheduleResponse> {
+  return executeGatewayRequest<SportsScheduleResponse>(
+    baseUrl,
+    `/api/v1/sports/schedule${buildQuerySuffix({
+      date: params.date,
+      from: params.from,
+      days: params.days,
+      tz: params.tz,
+      league: params.league,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchSportsLive(
+  baseUrl: string,
+  tz?: string,
+  signal?: AbortSignal,
+): Promise<SportsLiveResponse> {
+  return executeGatewayRequest<SportsLiveResponse>(
+    baseUrl,
+    `/api/v1/sports/live${buildQuerySuffix({ tz })}`,
+    { signal },
+  );
+}
+
+export function fetchSportsCalendar(
+  baseUrl: string,
+  params: SportsCalendarParams,
+  signal?: AbortSignal,
+): Promise<SportsCalendarResponse> {
+  return executeGatewayRequest<SportsCalendarResponse>(
+    baseUrl,
+    `/api/v1/sports/calendar${buildQuerySuffix({
+      from: params.from,
+      to: params.to,
+      tz: params.tz,
+    })}`,
+    { signal },
+  );
+}
+
+export function fetchSportsGameDetail(
+  baseUrl: string,
+  gameId: string,
+  tz?: string,
+  signal?: AbortSignal,
+): Promise<SportsGameDetailResponse> {
+  return executeGatewayRequest<SportsGameDetailResponse>(
+    baseUrl,
+    `/api/v1/sports/games/${encodeURIComponent(gameId)}${buildQuerySuffix({ tz })}`,
+    { signal },
+  );
+}
+
+export function fetchSportsGameEnrichment(
+  baseUrl: string,
+  gameId: string,
+  signal?: AbortSignal,
+): Promise<SportsGameEnrichmentResponse> {
+  return executeGatewayRequest<SportsGameEnrichmentResponse>(
+    baseUrl,
+    `/api/v1/sports/games/${encodeURIComponent(gameId)}/enrichment`,
+    { signal },
+  );
+}
+
+export function fetchRecordings(
+  baseUrl: string,
+  signal?: AbortSignal,
+): Promise<RecordingsResponse> {
+  return executeGatewayRequest<RecordingsResponse>(baseUrl, "/api/v1/recordings", { signal });
+}
+
+export function deleteRecording(baseUrl: string, recordingId: string): Promise<void> {
+  return executeGatewayRequest<void>(
+    baseUrl,
+    `/api/v1/recordings/${encodeURIComponent(recordingId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function playRecording(
+  baseUrl: string,
+  recordingId: string,
+  variant?: RecordingVariant,
+): Promise<RecordingPlayResponse> {
+  return executeGatewayRequest<RecordingPlayResponse>(
+    baseUrl,
+    `/api/v1/recordings/${encodeURIComponent(recordingId)}/play${buildQuerySuffix({ variant })}`,
+    { method: "POST" },
+  );
+}
+
 export function scheduleRecording(
   baseUrl: string,
   input: ScheduleRecordingInput,
@@ -419,4 +571,15 @@ export async function deleteHlsSession(
   } catch {
     return false;
   }
+}
+
+/**
+ * Releases a DVR HLS session's stream slot through its self-authenticating
+ * playlist URL. Swallows errors like `deleteHlsSession`.
+ */
+export function deleteRecordingHlsSession(
+  playlistUrl: string,
+  options: { keepalive?: boolean } = {},
+): Promise<boolean> {
+  return deleteHlsSession(playlistUrl, options);
 }

@@ -185,6 +185,11 @@ const WatchPartyInvite = lazy(() => import("@/pages/watchtogether/WatchPartyInvi
 const WatchTogetherRoomPage = lazy(() => import("@/pages/watchtogether/WatchTogetherRoomPage"));
 const WatchRoute = lazy(importWatchRoute);
 const LiveTvRoutes = lazy(() => import("@/grainwave/livetv/LiveTvRoutes"));
+const LiveTvReminderToastHost = lazy(() =>
+  import("@/grainwave/livetv/reminders/ReminderToastHost").then((m) => ({
+    default: m.ReminderToastHost,
+  })),
+);
 
 /**
  * Routes a browsing session reaches within the first few interactions. Home
@@ -1062,6 +1067,9 @@ function AppShell() {
                           </Suspense>
                           <WatchPlaybackHost />
                           <WatchPlaybackBar />
+                          <Suspense fallback={null}>
+                            <LiveTvReminderToastHost />
+                          </Suspense>
                           <Toaster />
                         </RealtimeEventsProvider>
                       </LiveTvPlaybackProvider>

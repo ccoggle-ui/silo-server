@@ -93,17 +93,203 @@ export interface RemindersResponse {
   reminders: UserReminderDto[];
 }
 
+export type RecordingStatus = "scheduled" | "in_progress" | "completed" | "stopped" | "failed";
+
 export interface RecordingDto {
   id: string;
   channelId: number;
   channelName?: string | null;
   start: string;
   end: string;
-  status: string;
+  status: RecordingStatus | string;
   title?: string | null;
   subTitle?: string | null;
   description?: string | null;
   playable: boolean;
+}
+
+export interface RecordingsResponse {
+  recordings: RecordingDto[];
+}
+
+export type RecordingVariant = "source" | "aac";
+
+export interface RecordingPlayResponse {
+  url: string;
+  token: string;
+  kind: "file" | "hls" | "fmp4";
+  expiresAt: string;
+  variant?: RecordingVariant | string;
+}
+
+export interface FollowedTeamDto {
+  teamKey: string;
+  league: string;
+}
+
+export interface FollowsResponse {
+  etag: string;
+  follows: FollowedTeamDto[];
+}
+
+export interface SportsLeagueDto {
+  id: string;
+  name: string;
+}
+
+export interface SportsSportDto {
+  id: string;
+  name: string;
+  leagues: SportsLeagueDto[];
+}
+
+export interface ScheduleTeamDto {
+  espnId?: string;
+  name: string;
+  abbr: string;
+  logo?: string;
+  record?: string;
+  score?: number | string;
+  winner?: boolean;
+}
+
+export interface OddsLineDto {
+  provider: string;
+  details?: string;
+  overUnder?: number;
+  spread?: number;
+  awayMoneyline?: number;
+  homeMoneyline?: number;
+  asOfUtc: string;
+}
+
+export type SportsGameState =
+  | "pre"
+  | "in"
+  | "post"
+  | "postponed"
+  | "canceled"
+  | "delayed"
+  | "unknown";
+
+export interface ScheduleGameDto {
+  id: string;
+  aliases: string[];
+  sport: string;
+  league: string;
+  leagueName: string;
+  kind: "matchup" | "event" | string;
+  title: string;
+  away?: ScheduleTeamDto;
+  home?: ScheduleTeamDto;
+  day: string;
+  startUtc: string;
+  endUtc?: string;
+  state: SportsGameState | string;
+  detail?: string;
+  network?: string;
+  odds?: OddsLineDto;
+  followed: boolean;
+  channelCount: number;
+  onNow: boolean;
+  availability: "available" | "pending" | "none" | string;
+}
+
+export interface SportsScheduleResponse {
+  v: number;
+  token: string;
+  now: string;
+  tz: string;
+  enrichment: "on" | "off" | "degraded" | string;
+  espnAsOfUtc?: string;
+  sports: SportsSportDto[];
+  games: ScheduleGameDto[];
+}
+
+export interface SportsLiveGameDto {
+  id: string;
+  state: SportsGameState | string;
+  detail?: string;
+  awayScore?: number | string;
+  homeScore?: number | string;
+  awayWinner?: boolean;
+  homeWinner?: boolean;
+}
+
+export interface SportsLiveResponse {
+  token: string;
+  now: string;
+  games: SportsLiveGameDto[];
+}
+
+export interface SportsCalendarDayDto {
+  date: string;
+  games: number;
+  liveGames: number;
+}
+
+export interface SportsCalendarResponse {
+  from: string;
+  to: string;
+  tz: string;
+  days: SportsCalendarDayDto[];
+}
+
+export interface SportsGameChannelDto {
+  idx: number;
+  /** `"{backendId}:{dispatcharrChannelId}"`; use `parseSportsChannelId` to get the channel id. */
+  id: string;
+  num: string | number;
+  name: string;
+  source: string;
+  title: string;
+  airStartUtc?: string;
+  airEndUtc?: string;
+  onNow: boolean;
+}
+
+export interface SportsBroadcastDto {
+  market: string;
+  names: string[];
+}
+
+export interface SportsVenueDto {
+  name: string;
+  city?: string;
+}
+
+export interface SportsGameDetailResponse {
+  game: ScheduleGameDto;
+  channels: SportsGameChannelDto[];
+  broadcasts: SportsBroadcastDto[];
+  venue?: SportsVenueDto;
+}
+
+export interface SportsInjuryEntryDto {
+  name: string;
+  position?: string;
+  status: string;
+  type?: string;
+  detail?: string;
+  returnDate?: string;
+}
+
+export interface SportsInjuryTeamDto {
+  espnId: string;
+  name: string;
+  entries: SportsInjuryEntryDto[];
+}
+
+export interface SportsGameEnrichmentResponse {
+  injuries: {
+    state: string;
+    asOfUtc?: string;
+    teams: SportsInjuryTeamDto[];
+  };
+  odds: {
+    state: string;
+    line?: OddsLineDto;
+  };
 }
 
 export type StreamVariant = "source" | "aac" | "p720_60" | "p1080_30" | "p720_30";
@@ -143,4 +329,20 @@ export interface ScheduleRecordingInput {
   start?: string | null;
   end?: string | null;
   title?: string | null;
+}
+
+/** The gateway accepts either `date` or `from` (with optional `days`), never both. */
+export interface SportsScheduleParams {
+  date?: string;
+  from?: string;
+  /** Window length starting at `from`, 1 to 8. */
+  days?: number;
+  tz?: string;
+  league?: string;
+}
+
+export interface SportsCalendarParams {
+  from: string;
+  to: string;
+  tz?: string;
 }

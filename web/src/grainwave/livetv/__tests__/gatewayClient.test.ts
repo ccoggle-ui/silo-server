@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  addFollow,
   clearGatewayEtagCache,
   deleteHlsSession,
+  deleteRecording,
   deleteReminder,
   fetchChannels,
+  fetchFollows,
   fetchGuideChunk,
   fetchNow,
+  fetchSportsGameDetail,
+  fetchSportsSchedule,
   GatewayProblemError,
   issueHlsStream,
+  playRecording,
+  removeFollow,
 } from "../api/gatewayClient";
 
 const mocks = vi.hoisted(() => ({
@@ -202,6 +209,96 @@ describe("gatewayClient", () => {
     expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBeNull();
 
     await expect(deleteHlsSession(hlsUrl, { keepalive: true })).resolves.toBe(false);
+  });
+
+  it("resolves deleteRecording on an empty 204 response", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    await expect(deleteRecording(baseUrl, "main:7/a")).resolves.toBeUndefined();
+
+    const [url, init] = fetchSpy.mock.calls[0] ?? [];
+    expect(url).toBe(`${baseUrl}/api/v1/recordings/main%3A7%2Fa`);
+    expect(init?.method).toBe("DELETE");
+  });
+
+  it("requests a playback variant only when one is given", async () => {
+    const payload = {
+      url: `${baseUrl}/rec/tok`,
+      token: "tok",
+      kind: "fmp4",
+      expiresAt: "2026-12-21T20:05:00Z",
+      variant: "aac",
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => jsonResponse(payload));
+
+    await expect(playRecording(baseUrl, "7", "aac")).resolves.toEqual(payload);
+    await playRecording(baseUrl, "7");
+
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe(`${baseUrl}/api/v1/recordings/7/play?variant=aac`);
+    expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe("POST");
+    expect(fetchSpy.mock.calls[1]?.[0]).toBe(`${baseUrl}/api/v1/recordings/7/play`);
+  });
+
+  it("sends If-Match when changing follows and does not cache their ETag", async () => {
+    const follow = { teamKey: "pittsburgh penguins", league: "nhl" };
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () =>
+        jsonResponse({ etag: '"f1"', follows: [follow] }, 200, { ETag: '"f1"' }),
+      );
+
+    await fetchFollows(baseUrl);
+    await fetchFollows(baseUrl);
+    await addFollow(baseUrl, follow, '"f1"');
+    await removeFollow(baseUrl, follow, '"f2"');
+
+    const headersOf = (index: number) => new Headers(fetchSpy.mock.calls[index]?.[1]?.headers);
+    expect(headersOf(1).get("If-None-Match")).toBeNull();
+
+    expect(fetchSpy.mock.calls[2]?.[0]).toBe(`${baseUrl}/api/v1/me/follows`);
+    expect(fetchSpy.mock.calls[2]?.[1]?.method).toBe("POST");
+    expect(fetchSpy.mock.calls[2]?.[1]?.body).toBe(JSON.stringify(follow));
+    expect(headersOf(2).get("If-Match")).toBe('"f1"');
+
+    expect(fetchSpy.mock.calls[3]?.[0]).toBe(
+      `${baseUrl}/api/v1/me/follows?teamKey=pittsburgh+penguins&league=nhl`,
+    );
+    expect(fetchSpy.mock.calls[3]?.[1]?.method).toBe("DELETE");
+    expect(headersOf(3).get("If-Match")).toBe('"f2"');
+  });
+
+  it("surfaces a 412 follow conflict as a GatewayProblemError", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse({ code: "precondition_failed" }, 412),
+    );
+
+    await expect(
+      addFollow(baseUrl, { teamKey: "pit", league: "nhl" }, '"stale"'),
+    ).rejects.toMatchObject({
+      name: "GatewayProblemError",
+      status: 412,
+      code: "precondition_failed",
+    });
+  });
+
+  it("builds sports schedule and game detail URLs, omitting unset parameters", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => jsonResponse({}, 200, { ETag: '"s1"' }));
+
+    await fetchSportsSchedule(baseUrl, { from: "2026-12-21", days: 8, tz: "America/New_York" });
+    await fetchSportsSchedule(baseUrl, {});
+    await fetchSportsGameDetail(baseUrl, "espn:401", "UTC");
+
+    expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual([
+      `${baseUrl}/api/v1/sports/schedule?from=2026-12-21&days=8&tz=America%2FNew_York`,
+      `${baseUrl}/api/v1/sports/schedule`,
+      `${baseUrl}/api/v1/sports/games/espn%3A401?tz=UTC`,
+    ]);
   });
 
   it("scopes ETag cache entries by session authContextVersion", async () => {

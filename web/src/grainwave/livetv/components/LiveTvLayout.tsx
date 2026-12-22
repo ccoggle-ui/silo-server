@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
 import { NavLink, Outlet } from "react-router";
-import { CalendarDays, Radio, Settings, Tv } from "lucide-react";
+import { Bell, CalendarDays, CircleDot, Radio, Settings, Trophy, Tv } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { useLiveTvAccess } from "../api/queries";
@@ -9,6 +9,9 @@ import { useLiveTvAccess } from "../api/queries";
 const NAV_ITEMS = [
   { to: "/tv", label: "Channels", icon: Tv, end: true },
   { to: "/tv/guide", label: "TV Guide", icon: CalendarDays, end: false },
+  { to: "/tv/sports", label: "Sports", icon: Trophy, end: false },
+  { to: "/tv/recordings", label: "Recordings", icon: CircleDot, end: false },
+  { to: "/tv/reminders", label: "Reminders", icon: Bell, end: false },
   { to: "/tv/settings", label: "Settings", icon: Settings, end: false },
 ] as const;
 
@@ -39,7 +42,7 @@ export function LiveTvLayout() {
 
           <nav
             aria-label="Live TV sections"
-            className="border-border/70 bg-muted/80 order-3 flex w-full items-center gap-1 rounded-xl border p-1 sm:order-2 sm:inline-flex sm:w-auto"
+            className="border-border/70 bg-muted/80 order-3 flex w-full items-center gap-1 overflow-x-auto rounded-xl border p-1 sm:order-2 sm:inline-flex sm:w-auto"
           >
             {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
               <NavLink
@@ -48,7 +51,7 @@ export function LiveTvLayout() {
                 end={end}
                 className={({ isActive }) =>
                   cn(
-                    "inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:flex-initial sm:px-3 sm:text-sm",
+                    "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-sm",
                     "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
                     isActive
                       ? "bg-primary text-primary-foreground shadow-xs"

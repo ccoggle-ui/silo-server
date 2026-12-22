@@ -223,6 +223,40 @@ describe("LiveTvPlaybackContext", () => {
     expect(result.current.hlsUrl).toBe(`${BASE_URL}/hls/token-2/master.m3u8`);
   });
 
+  it.each(["resolves", "rejects"])(
+    "waits to tune until a registered slot release %s",
+    async (outcome) => {
+      mockIssueHlsStream.mockResolvedValue({
+        url: `${BASE_URL}/hls/token-1/master.m3u8`,
+        expiresAt: futureIso(8),
+        variant: "source",
+      });
+      const release = deferred<boolean>();
+      const { result } = renderHook(() => useLiveTvPlayback(), {
+        wrapper: createWrapper(queryClient),
+      });
+
+      let tunePromise!: Promise<void>;
+      await act(async () => {
+        result.current.registerPendingSlotRelease(release.promise);
+        tunePromise = result.current.tuneChannel(BASE_URL, CHANNEL_1);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(mockIssueHlsStream).not.toHaveBeenCalled();
+
+      await act(async () => {
+        if (outcome === "resolves") {
+          release.resolve(true);
+        } else {
+          release.reject(new Error("offline"));
+        }
+        await tunePromise;
+      });
+      expect(mockIssueHlsStream).toHaveBeenCalledTimes(1);
+      expect(result.current.hlsUrl).toBe(`${BASE_URL}/hls/token-1/master.m3u8`);
+    },
+  );
+
   it("immediately deletes an orphaned stream URL when stopPlayback runs during in-flight issuance", async () => {
     const issueDeferred = deferred<StreamIssuanceResponse>();
     mockIssueHlsStream.mockReturnValue(issueDeferred.promise);

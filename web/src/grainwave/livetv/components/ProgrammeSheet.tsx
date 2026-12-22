@@ -13,9 +13,13 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { GatewayProblemError } from "../api/gatewayClient";
-import { useScheduleLiveTvRecording, useToggleLiveTvReminder } from "../api/queries";
-import type { ChannelDto, GuideProgrammeDto, UserReminderDto } from "../api/types";
+import {
+  useLiveTvRecordings,
+  useScheduleLiveTvRecording,
+  useToggleLiveTvReminder,
+} from "../api/queries";
+import type { ChannelDto, GuideProgrammeDto, RecordingDto, UserReminderDto } from "../api/types";
+import { describeRecordingError } from "../player/recordingPlayback";
 import { ChannelLogo } from "./ChannelLogo";
 
 export interface ProgrammeSheetProps {
@@ -74,21 +78,36 @@ function formatDayPrefix(date: Date, now: Date): string {
   return DAY_FORMATTER.format(date);
 }
 
-function getRecordingErrorMessage(error: unknown): string {
-  if (error instanceof GatewayProblemError) {
-    const code = error.code ?? error.reason;
-    if (code === "recording_conflict") {
-      return error.detail ?? "This recording conflicts with another scheduled recording.";
+/** Allows for a recording end time that was rounded or stored without seconds. */
+const END_TOLERANCE_MS = 60_000;
+
+/**
+ * Finds the scheduled or active recording of a programme. The gateway does not return the
+ * programme id, so this compares times. A recording that starts mid-programme still ends with
+ * it; one that only runs a little into the next programme does not count for that one.
+ */
+function findProgrammeRecording(
+  recordings: RecordingDto[],
+  channelId: number,
+  startMs: number,
+  endMs: number,
+): RecordingDto | null {
+  const match = recordings.find((recording) => {
+    if (
+      recording.channelId !== channelId ||
+      (recording.status !== "scheduled" && recording.status !== "in_progress")
+    ) {
+      return false;
     }
-    if (code === "recording_limit_reached") {
-      return error.detail ?? "You have reached your scheduled recording limit.";
-    }
-    return error.message;
-  }
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return "Failed to schedule recording.";
+    const recordingEndMs = Date.parse(recording.end);
+    const overlapMs =
+      Math.min(endMs, recordingEndMs) - Math.max(startMs, Date.parse(recording.start));
+    return (
+      overlapMs > 0 &&
+      (Math.abs(recordingEndMs - endMs) <= END_TOLERANCE_MS || overlapMs >= (endMs - startMs) / 2)
+    );
+  });
+  return match ?? null;
 }
 
 function showSuccessToast(message: string): void {
@@ -110,8 +129,14 @@ export function ProgrammeSheet({
 }: ProgrammeSheetProps) {
   const scheduleRecording = useScheduleLiveTvRecording(baseUrl);
   const toggleReminder = useToggleLiveTvReminder(baseUrl);
+  const recordingsQuery = useLiveTvRecordings(baseUrl, open);
 
-  const [recordedProgrammeId, setRecordedProgrammeId] = useState<string | null>(null);
+  /** Covers the moment between a successful request and the refetched recordings list. */
+  const [justRecorded, setJustRecorded] = useState<{
+    programmeId: string;
+    status: string;
+    at: number;
+  } | null>(null);
   const [recordingErrorState, setRecordingErrorState] = useState<{
     programmeId: string;
     message: string;
@@ -141,7 +166,19 @@ export function ProgrammeSheet({
   const hasReminder = Boolean(
     programme && reminders.some((item) => item.kind === "programme" && item.refId === programme.id),
   );
-  const isRecorded = Boolean(programme && recordedProgrammeId === programme.id);
+  const existingRecording =
+    channel && hasValidWindow
+      ? findProgrammeRecording(recordingsQuery.data?.recordings ?? [], channel.id, startMs, endMs)
+      : null;
+  const pendingStatus =
+    justRecorded &&
+    justRecorded.programmeId === programme?.id &&
+    recordingsQuery.dataUpdatedAt <= justRecorded.at
+      ? justRecorded.status
+      : null;
+  const recordingStatus = existingRecording?.status ?? pendingStatus;
+  const isRecorded = recordingStatus !== null;
+  const isRecordingNow = recordingStatus === "in_progress";
   const activeRecordingError =
     programme && recordingErrorState?.programmeId === programme.id
       ? recordingErrorState.message
@@ -160,22 +197,26 @@ export function ProgrammeSheet({
   };
 
   const handleRecord = async () => {
-    if (!channel || !programme || isPast) {
+    if (!channel || !programme || isPast || isRecorded) {
       return;
     }
     setRecordingErrorState(null);
     try {
-      await scheduleRecording.mutateAsync({
+      const recording = await scheduleRecording.mutateAsync({
         channelId: channel.id,
         programmeId: programme.id,
         start: programme.start,
         end: programme.end,
         title: programme.title,
       });
-      setRecordedProgrammeId(programme.id);
-      showSuccessToast(`Recording scheduled for ${programme.title}`);
+      setJustRecorded({ programmeId: programme.id, status: recording.status, at: Date.now() });
+      showSuccessToast(
+        recording.status === "in_progress"
+          ? `Recording ${programme.title}`
+          : `Recording scheduled for ${programme.title}`,
+      );
     } catch (error: unknown) {
-      const message = getRecordingErrorMessage(error);
+      const message = describeRecordingError(error);
       setRecordingErrorState({ programmeId: programme.id, message });
       showErrorToast(message);
     }
@@ -400,16 +441,22 @@ export function ProgrammeSheet({
                 <Button
                   type="button"
                   variant={isRecorded ? "secondary" : "outline"}
-                  disabled={!baseUrl || scheduleRecording.isPending || isPast}
+                  disabled={!baseUrl || scheduleRecording.isPending || isPast || isRecorded}
                   onClick={() => void handleRecord()}
                   className={cn(
-                    isRecorded && "border-success/40 bg-success/15 text-success-label",
+                    isRecorded &&
+                      (isRecordingNow
+                        ? "border-destructive/40 bg-destructive/10 text-destructive-label border disabled:opacity-100"
+                        : "border-success/40 bg-success/15 text-success-label border disabled:opacity-100"),
                     isPast &&
+                      !isRecorded &&
                       "disabled:border-border/70 disabled:bg-muted/40 disabled:text-muted-foreground disabled:opacity-65",
                   )}
                 >
                   {scheduleRecording.isPending ? (
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  ) : isRecordingNow ? (
+                    <CircleDot className="size-4 motion-safe:animate-pulse" aria-hidden="true" />
                   ) : isRecorded ? (
                     <Check className="size-4" aria-hidden="true" />
                   ) : (
@@ -418,7 +465,7 @@ export function ProgrammeSheet({
                       aria-hidden="true"
                     />
                   )}
-                  {isRecorded ? "Scheduled" : "Record"}
+                  {isRecordingNow ? "Recording" : isRecorded ? "Scheduled" : "Record"}
                 </Button>
 
                 <Button

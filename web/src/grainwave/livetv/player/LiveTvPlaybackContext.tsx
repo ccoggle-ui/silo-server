@@ -79,6 +79,8 @@ export interface LiveTvPlaybackContextValue {
     failure: Omit<LiveFailure, "currentVariant" | "supportsVariants">,
   ) => void;
   retryCurrentChannel: () => Promise<void>;
+  /** Makes the next tune wait for a slot another player is freeing, such as a DVR HLS session. */
+  registerPendingSlotRelease: (releasePromise: Promise<unknown>) => void;
 }
 
 const VALID_VARIANTS = new Set<StreamVariant>(["source", "aac", "p720_60", "p1080_30", "p720_30"]);
@@ -310,6 +312,16 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
       return pendingDeleteRef.current;
     },
     [enqueueSessionOp, takeActiveHlsUrl],
+  );
+
+  const registerPendingSlotRelease = useCallback(
+    (releasePromise: Promise<unknown>): void => {
+      const settled = releasePromise.catch(() => false);
+      pendingDeleteRef.current = Promise.all([pendingDeleteRef.current, settled]).then(() => true);
+      // Tunes run in the session queue, so holding a place in it makes them wait too.
+      void enqueueSessionOp(() => settled);
+    },
+    [enqueueSessionOp],
   );
 
   const stopPlaybackInternal = useCallback(
@@ -806,8 +818,10 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
       reportPlaybackPlaying,
       reportPlaybackFailure,
       retryCurrentChannel,
+      registerPendingSlotRelease,
     }),
     [
+      registerPendingSlotRelease,
       reportPlaybackFailure,
       reportPlaybackPlaying,
       retryCurrentChannel,
