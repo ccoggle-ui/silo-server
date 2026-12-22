@@ -15,10 +15,10 @@ interface Shortcut {
   action: string;
 }
 
-/** Mirrors the key handlers in LiveTvLayout, TvGuidePage and LiveTvPlayer. */
+/** Mirrors the key handlers in useShortcutsHotkey, TvGuidePage, LiveTvPlayer and MultiViewPage. */
 const SHORTCUT_SECTIONS: readonly { title: string; shortcuts: readonly Shortcut[] }[] = [
   {
-    title: "Live TV pages",
+    title: "Live TV pages and players",
     shortcuts: [{ keys: ["?"], action: "Show this list" }],
   },
   {
@@ -34,8 +34,8 @@ const SHORTCUT_SECTIONS: readonly { title: string; shortcuts: readonly Shortcut[
     title: "Player",
     shortcuts: [
       { keys: ["Space", "K"], action: "Play or pause" },
-      { keys: ["↑", "Page Up"], action: "Next channel" },
-      { keys: ["↓", "Page Down"], action: "Previous channel" },
+      { keys: ["↑", "Page Up"], action: "Channel up: the previous in the list" },
+      { keys: ["↓", "Page Down"], action: "Channel down: the next in the list" },
       { keys: ["0-9", "."], action: "Type a channel number" },
       { keys: ["Enter"], action: "Go to the typed number" },
       { keys: ["Backspace"], action: "Delete the last typed digit" },
@@ -46,6 +46,14 @@ const SHORTCUT_SECTIONS: readonly { title: string; shortcuts: readonly Shortcut[
       { keys: ["F"], action: "Full screen" },
       { keys: ["P"], action: "Picture in picture" },
       { keys: ["Esc"], action: "Close the open panel or clear the typed number" },
+    ],
+  },
+  {
+    title: "Multi-view",
+    shortcuts: [
+      { keys: ["1-4"], action: "Play sound from that tile" },
+      { keys: ["A"], action: "Add a channel" },
+      { keys: ["F"], action: "Full screen" },
     ],
   },
 ];

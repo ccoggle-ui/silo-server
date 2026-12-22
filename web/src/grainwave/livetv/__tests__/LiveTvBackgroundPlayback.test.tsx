@@ -308,6 +308,45 @@ describe("Live TV background playback", () => {
     expect(button("Pause")).toBeEnabled();
   });
 
+  it("does not count a slow resume as time spent paused", async () => {
+    await playInBackground();
+    await click(button("Pause"));
+    await flush(30_000);
+    gateway.issueHlsStream.mockImplementationOnce(() => new Promise(() => {}));
+
+    await click(button("Resume"));
+    await flush(40_000);
+    expect(bar()).toHaveTextContent("Tuning");
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  });
+
+  it("stops counting paused time when Play is pressed during a reconnect", async () => {
+    await playInBackground();
+    await click(button("Pause"));
+    await flush(10_000);
+    gateway.issueHlsStream.mockImplementationOnce(() => new Promise(() => {}));
+    act(() => {
+      hlsInstances[0]?.handlers.get("hlsError")?.("hlsError", { response: { code: 401 } });
+    });
+    await flush(1_000);
+
+    await click(button("Play"));
+    await flush(40_000);
+    expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  });
+
+  it("still renews a stream that recovered from a 503 on the same URL", async () => {
+    await openWatchPage();
+    act(() => {
+      hlsInstances[0]?.handlers.get("hlsError")?.("hlsError", { response: { code: 503 } });
+    });
+    await flush(60_000);
+    expect(events).toEqual(["post:1"]);
+
+    await flush(8 * 3_600_000 - 120_000);
+    expect(events).toEqual(["post:1", "delete:1", "post:1"]);
+  });
+
   it("stays paused when the stream reconnects", async () => {
     await openWatchPage();
     await click(button("Pause"));

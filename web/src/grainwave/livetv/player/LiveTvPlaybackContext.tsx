@@ -14,57 +14,31 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router";
 import { useOptionalAuth } from "@/hooks/useAuth";
 import { useCurrentProfile } from "@/hooks/useCurrentProfile";
-import { useAudiobookPlaybackController } from "@/pages/audiobooks/player/audiobookPlaybackContext";
-import { useWatchPlaybackController } from "@/playback/watchPlaybackContext";
-import {
-  clearGatewayEtagCache,
-  deleteHlsSession,
-  GatewayProblemError,
-  GatewayUnreachableError,
-  issueHlsStream,
-} from "../api/gatewayClient";
+import { clearGatewayEtagCache, deleteHlsSession, issueHlsStream } from "../api/gatewayClient";
 import { isProfileAllowedLiveTv } from "../api/profileAccess";
 import { liveTvKeys } from "../api/queries";
 import type { ChannelDto, StreamVariant } from "../api/types";
 import {
   createInitialRetryHistory,
   decideLiveRetry,
-  describeStreamLimitReason,
-  type LiveErrorKind,
-  type LiveFailure,
   type LiveRetryHistory,
 } from "./liveRetryPolicy";
+import {
+  buildErrorState,
+  computeRenewalDelayMs,
+  isLiveTvSessionActive,
+  mapIssuanceError,
+  STABLE_PLAYBACK_RESET_MS,
+  type LiveStreamFailure,
+  type LiveTvPlaybackError,
+  type LiveTvPlaybackStatus,
+  type LiveTvRetryInfo,
+} from "./liveSession";
 import { getPreferredVariant } from "./preferredVariant";
+import { useOtherPlayback } from "./useOtherPlayback";
 
-/**
- * `suspended` keeps the channel but holds no stream: the background player gave its slot back,
- * and tuning again resumes it.
- */
-export type LiveTvPlaybackStatus =
-  | "idle"
-  | "tuning"
-  | "playing"
-  | "retrying"
-  | "error"
-  | "suspended";
-
-/** The session holds a stream slot, or is about to ask for one. */
-export function isLiveTvSessionActive(status: LiveTvPlaybackStatus): boolean {
-  return status === "tuning" || status === "playing" || status === "retrying";
-}
-
-export interface LiveTvRetryInfo {
-  attempt: number;
-  maxAttempts: number;
-  nextVariant: StreamVariant | null;
-}
-
-export interface LiveTvPlaybackError {
-  kind: LiveErrorKind;
-  title: string;
-  detail: string;
-  reason?: string;
-}
+export { isLiveTvSessionActive };
+export type { LiveTvPlaybackError, LiveTvPlaybackStatus, LiveTvRetryInfo };
 
 export interface TuneChannelOptions {
   variantOverride?: StreamVariant;
@@ -100,20 +74,13 @@ export interface LiveTvPlaybackContextValue {
   leaveWatchPage: () => void;
   switchVariant: (variant: StreamVariant) => Promise<void>;
   reportPlaybackPlaying: () => void;
-  reportPlaybackFailure: (
-    failure: Omit<LiveFailure, "currentVariant" | "supportsVariants">,
-  ) => void;
+  reportPlaybackFailure: (failure: LiveStreamFailure) => void;
   retryCurrentChannel: () => Promise<void>;
   /** Makes the next tune wait for a slot another player is freeing, such as a DVR HLS session. */
   registerPendingSlotRelease: (releasePromise: Promise<unknown>) => void;
 }
 
 const VALID_VARIANTS = new Set<StreamVariant>(["source", "aac", "p720_60", "p1080_30", "p720_30"]);
-
-const RENEWAL_LEAD_MS = 30 * 60_000;
-const RENEWAL_SHORT_TTL_THRESHOLD_MS = 35 * 60_000;
-const RENEWAL_MIN_DELAY_MS = 30_000;
-const STABLE_PLAYBACK_RESET_MS = 10_000;
 
 interface LiveTvAccessSnapshot {
   userId: string | number | null;
@@ -141,91 +108,6 @@ function normalizeStreamVariant(raw: string | undefined, fallback: StreamVariant
 function getInitialRequestedVariant(): StreamVariant {
   const preferred = getPreferredVariant();
   return preferred === "auto" ? "source" : preferred;
-}
-
-function computeRenewalDelayMs(expiresAt: string): number | null {
-  const expiresMs = Date.parse(expiresAt);
-  if (!Number.isFinite(expiresMs)) {
-    return null;
-  }
-  const remainingMs = expiresMs - Date.now();
-  if (remainingMs <= 0) {
-    return null;
-  }
-  if (remainingMs < RENEWAL_SHORT_TTL_THRESHOLD_MS) {
-    return Math.max(RENEWAL_MIN_DELAY_MS, Math.round(remainingMs * 0.8));
-  }
-  return remainingMs - RENEWAL_LEAD_MS;
-}
-
-function buildErrorState(
-  errorKind: LiveErrorKind,
-  reason: string | undefined,
-): LiveTvPlaybackError {
-  if (errorKind === "not_enabled") {
-    return {
-      kind: errorKind,
-      title: "Live TV unavailable",
-      detail: "Live TV is not enabled for this account on the gateway.",
-      reason,
-    };
-  }
-  if (errorKind === "unauthorized") {
-    return {
-      kind: errorKind,
-      title: "Session expired",
-      detail: "Your session is no longer authorized for Live TV. Sign in again and retry.",
-      reason,
-    };
-  }
-  if (reason === "not_found") {
-    return {
-      kind: errorKind,
-      title: "Channel unavailable",
-      detail: "This channel could not be found on the Live TV gateway.",
-      reason,
-    };
-  }
-  const described = describeStreamLimitReason(reason);
-  return {
-    kind: errorKind,
-    title: described.title,
-    detail: described.detail,
-    reason,
-  };
-}
-
-function mapIssuanceError(err: unknown): Omit<LiveFailure, "currentVariant" | "supportsVariants"> {
-  if (err instanceof GatewayProblemError) {
-    if (err.status === 401) {
-      return { kind: "UNAUTHORIZED", status: 401, reason: err.reason ?? err.code };
-    }
-    if (err.status === 403) {
-      if (err.code === "livetv_not_enabled" || err.reason === "livetv_not_enabled") {
-        return { kind: "NOT_ENABLED", status: 403, reason: "livetv_not_enabled" };
-      }
-      return { kind: "FORBIDDEN", status: 403, reason: err.reason ?? err.code };
-    }
-    if (err.status === 404) {
-      return { kind: "NOT_FOUND", status: 404, reason: err.reason ?? err.code };
-    }
-    if (err.status === 429) {
-      return { kind: "STREAM_LIMIT", status: 429, reason: err.reason ?? err.code };
-    }
-    if (err.status === 503 || err.status >= 500) {
-      return {
-        kind: "UNAVAILABLE",
-        status: err.status,
-        reason: err.reason ?? (err.status === 503 ? "backend_unavailable" : err.code),
-        retryAfterMs: err.retryAfterMs,
-      };
-    }
-    return { kind: "UNKNOWN", status: err.status, reason: err.reason ?? err.code };
-  }
-  if (err instanceof GatewayUnreachableError) {
-    return { kind: "UNAVAILABLE", reason: "backend_unavailable" };
-  }
-  return { kind: "UNKNOWN" };
 }
 
 interface InternalPlaybackState {
@@ -287,17 +169,11 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const auth = useOptionalAuth();
   const { profile } = useCurrentProfile();
-  const watchPlayback = useWatchPlaybackController();
-  const audiobookPlayback = useAudiobookPlaybackController();
 
   const stateRef = useRef<InternalPlaybackState>(state);
-  const watchPlaybackRef = useRef(watchPlayback);
-  const audiobookPlaybackRef = useRef(audiobookPlayback);
 
   useLayoutEffect(() => {
     stateRef.current = state;
-    watchPlaybackRef.current = watchPlayback;
-    audiobookPlaybackRef.current = audiobookPlayback;
   });
 
   const activeHlsUrlRef = useRef<string | null>(null);
@@ -404,6 +280,15 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
     return deletePromise.then(() => undefined);
   }, [clearTimers, releaseActiveSession]);
 
+  // One player at a time: Live TV stops when VOD or an audiobook starts, and the other way around.
+  const stopOtherPlayback = useOtherPlayback(
+    useCallback(() => {
+      if (activeHlsUrlRef.current !== null || stateRef.current.status !== "idle") {
+        void stopPlaybackInternal();
+      }
+    }, [stopPlaybackInternal]),
+  );
+
   const leaveWatchPage = useCallback((): void => {
     if (stateRef.current.status === "error") {
       void stopPlaybackInternal();
@@ -420,9 +305,7 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
     ) => void
   >(() => {});
 
-  const handleFailureRef = useRef<
-    (failure: Omit<LiveFailure, "currentVariant" | "supportsVariants">) => void
-  >(() => {});
+  const handleFailureRef = useRef<(failure: LiveStreamFailure) => void>(() => {});
 
   const issueStreamForGeneration = useCallback(
     (params: {
@@ -590,15 +473,7 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
       });
 
       // Arbitrate against VOD and Audiobook playback before acquiring a live slot.
-      if (watchPlaybackRef.current.state.request !== null) {
-        watchPlaybackRef.current.stopPlayback();
-      }
-      if (
-        audiobookPlaybackRef.current != null &&
-        audiobookPlaybackRef.current.activeRequest !== null
-      ) {
-        audiobookPlaybackRef.current.stopPlayback();
-      }
+      stopOtherPlayback();
 
       await issueStreamForGeneration({
         gen,
@@ -609,7 +484,7 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
         preserveSupportsFlag: preserveSupports,
       });
     },
-    [clearTimers, issueStreamForGeneration],
+    [clearTimers, issueStreamForGeneration, stopOtherPlayback],
   );
 
   const tuneChannel = useCallback(
@@ -697,7 +572,7 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const reportPlaybackFailure = useCallback(
-    (failure: Omit<LiveFailure, "currentVariant" | "supportsVariants">): void => {
+    (failure: LiveStreamFailure): void => {
       const current = stateRef.current;
       if (!isLiveTvSessionActive(current.status)) {
         return;
@@ -744,6 +619,9 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
       // Release current slot immediately before scheduling the replacement attempt.
       if (decision.refreshUrl) {
         void releaseActiveSession();
+      } else if (current.hlsUrl && current.expiresAt) {
+        // The same URL stays in use, so it still has to be renewed before it expires.
+        scheduleRenewal(generationRef.current, baseUrl, channel, activeVariant, current.expiresAt);
       }
 
       setState((prev) => ({
@@ -789,35 +667,12 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
         }
       }, decision.delayMs);
     },
-    [clearTimers, releaseActiveSession, startTune],
+    [clearTimers, releaseActiveSession, scheduleRenewal, startTune],
   );
 
   useLayoutEffect(() => {
     handleFailureRef.current = reportPlaybackFailure;
   }, [reportPlaybackFailure]);
-
-  // Arbitration: stop Live TV if VOD or Audiobook playback newly starts.
-  const watchRequest = watchPlayback.state.request;
-  const audiobookRequest = audiobookPlayback?.activeRequest ?? null;
-  const prevWatchRequestRef = useRef(watchRequest);
-  const prevAudiobookRequestRef = useRef(audiobookRequest);
-
-  useEffect(() => {
-    const watchStarted = watchRequest !== null && watchRequest !== prevWatchRequestRef.current;
-    const audiobookStarted =
-      audiobookRequest !== null && audiobookRequest !== prevAudiobookRequestRef.current;
-
-    prevWatchRequestRef.current = watchRequest;
-    prevAudiobookRequestRef.current = audiobookRequest;
-
-    if (!watchStarted && !audiobookStarted) {
-      return;
-    }
-
-    if (activeHlsUrlRef.current !== null || stateRef.current.status !== "idle") {
-      void stopPlaybackInternal();
-    }
-  }, [audiobookRequest, stopPlaybackInternal, watchRequest]);
 
   // Teardown on sign-out, profile switch, impersonation, or parental restriction.
   const userId = auth?.user?.id ?? null;

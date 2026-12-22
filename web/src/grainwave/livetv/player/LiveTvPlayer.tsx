@@ -9,6 +9,8 @@ import {
   ChevronUp,
   History,
   Info,
+  Keyboard,
+  LayoutGrid,
   List,
   Loader2,
   Maximize,
@@ -27,7 +29,11 @@ import {
 import { cn } from "@/lib/utils";
 import type { ChannelDto, ChannelGroupDto, GuideProgrammeDto, NowEntryDto } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
+import { LiveTvShortcutsDialog } from "../components/LiveTvShortcutsDialog";
+import { leaveFullscreen, useShortcutsHotkey } from "../components/useShortcutsHotkey";
+import type { GroupFilter } from "../prefs/channelOrder";
 import { nextVariant, WEB_VARIANT_LADDER } from "./liveRetryPolicy";
+import { describeConnecting } from "./liveSession";
 import { useLiveTvPlayback } from "./LiveTvPlaybackContext";
 import { formatVariantLabel } from "./preferredVariant";
 import type { LiveStreamEngine } from "./useLiveStreamEngine";
@@ -43,12 +49,20 @@ export interface LiveTvPlayerProps {
   containerRef: RefObject<HTMLDivElement | null>;
   baseUrl: string;
   channel: ChannelDto;
+  /** The whole lineup, for typed channel numbers. */
   channels: ChannelDto[];
+  /** The groups to choose from, in display order. */
   groups: ChannelGroupDto[];
+  activeGroup: GroupFilter;
+  /** The active group's channels in display order; channel up and down move through these. */
+  groupChannels: ChannelDto[];
+  onSelectGroup: (group: GroupFilter) => void;
   favoriteIds: ReadonlySet<string>;
   nowMap: Record<string, NowEntryDto>;
   onSelectChannel: (channelId: number) => void;
   onToggleFavorite: (channelId: number) => void;
+  /** Undefined when this account cannot use multi-view. */
+  onOpenMultiView: (() => void) | undefined;
   onBack: () => void;
 }
 
@@ -102,10 +116,14 @@ export function LiveTvPlayer({
   channel,
   channels,
   groups,
+  activeGroup,
+  groupChannels,
+  onSelectGroup,
   favoriteIds,
   nowMap,
   onSelectChannel,
   onToggleFavorite,
+  onOpenMultiView,
   onBack,
 }: LiveTvPlayerProps) {
   const {
@@ -150,36 +168,35 @@ export function LiveTvPlayer({
   });
   const [isMiniGuideOpen, setIsMiniGuideOpen] = useState(false);
   const [isQualityMenuOpen, setIsQualityMenuOpen] = useState(false);
-  const [miniGuideGroupFilter, setMiniGuideGroupFilter] = useState<"all" | "favorites" | number>(
-    "all",
-  );
   const [miniGuideQuery, setMiniGuideQuery] = useState("");
   const [digitBuffer, setDigitBuffer] = useState("");
   const [digitError, setDigitError] = useState<string | null>(null);
+  const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+
+  const openShortcuts = useCallback(() => {
+    leaveFullscreen();
+    setIsShortcutsOpen(true);
+  }, []);
+  useShortcutsHotkey(openShortcuts);
 
   const isFavorite = favoriteIds.has(String(channel.id));
   const nowEntry = nowMap[String(channel.id)];
   const currentProgramme = nowEntry?.current ?? null;
   const nextProgramme = nowEntry?.next ?? null;
 
-  const currentIndex = useMemo(
-    () => channels.findIndex((item) => item.id === channel.id),
-    [channels, channel.id],
-  );
-
   const channelStep = useCallback(
     (delta: 1 | -1) => {
-      if (channels.length < 2) {
-        return;
-      }
-      const baseIndex = currentIndex >= 0 ? currentIndex : 0;
-      const targetIndex = (baseIndex + delta + channels.length) % channels.length;
-      const target = channels[targetIndex];
+      const index = groupChannels.findIndex((item) => item.id === channel.id);
+      // A channel outside the group enters it at the start going down, and at the end going up.
+      const target =
+        index < 0
+          ? groupChannels.at(delta > 0 ? 0 : -1)
+          : groupChannels[(index + delta + groupChannels.length) % groupChannels.length];
       if (target && target.id !== channel.id) {
         onSelectChannel(target.id);
       }
     },
-    [channel.id, channels, currentIndex, onSelectChannel],
+    [channel.id, groupChannels, onSelectChannel],
   );
 
   const goToLastChannel = useCallback(() => {
@@ -355,10 +372,10 @@ export function LiveTvPlayer({
   // Keyboard shortcuts.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
-      if (isEditableTarget(event.target)) {
+      if (isShortcutsOpen || isEditableTarget(event.target)) {
         return;
       }
 
@@ -475,12 +492,12 @@ export function LiveTvPlayer({
             return;
           }
           event.preventDefault();
-          channelStep(1);
+          channelStep(-1);
           scheduleHudHide();
           break;
         case "PageUp":
           event.preventDefault();
-          channelStep(1);
+          channelStep(-1);
           scheduleHudHide();
           break;
         case "ArrowDown":
@@ -488,12 +505,12 @@ export function LiveTvPlayer({
             return;
           }
           event.preventDefault();
-          channelStep(-1);
+          channelStep(1);
           scheduleHudHide();
           break;
         case "PageDown":
           event.preventDefault();
-          channelStep(-1);
+          channelStep(1);
           scheduleHudHide();
           break;
       }
@@ -509,6 +526,7 @@ export function LiveTvPlayer({
     goToLastChannel,
     isMiniGuideOpen,
     isQualityMenuOpen,
+    isShortcutsOpen,
     scheduleHudHide,
     showInfoBanner,
     toggleFullscreen,
@@ -518,26 +536,12 @@ export function LiveTvPlayer({
     togglePlayPause,
   ]);
 
-  const nonEmptyGroups = useMemo(() => {
-    const groupIdsWithChannels = new Set<number>();
-    for (const item of channels) {
-      groupIdsWithChannels.add(item.groupId);
-    }
-    return groups.filter((group) => groupIdsWithChannels.has(group.id));
-  }, [channels, groups]);
-
   const filteredMiniGuideChannels = useMemo(() => {
     const q = miniGuideQuery.trim().toLowerCase();
-    return channels.filter((item) => {
-      if (miniGuideGroupFilter === "favorites" && !favoriteIds.has(String(item.id))) {
-        return false;
-      }
-      if (typeof miniGuideGroupFilter === "number" && item.groupId !== miniGuideGroupFilter) {
-        return false;
-      }
-      if (!q) {
-        return true;
-      }
+    if (!q) {
+      return groupChannels;
+    }
+    return groupChannels.filter((item) => {
       const nowTitle = nowMap[String(item.id)]?.current?.title?.toLowerCase() ?? "";
       return (
         item.name.toLowerCase().includes(q) ||
@@ -545,7 +549,7 @@ export function LiveTvPlayer({
         nowTitle.includes(q)
       );
     });
-  }, [channels, favoriteIds, miniGuideGroupFilter, miniGuideQuery, nowMap]);
+  }, [groupChannels, miniGuideQuery, nowMap]);
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual returns imperative helpers that are intentionally unmemoized
   const miniGuideVirtualizer = useVirtualizer({
@@ -569,21 +573,7 @@ export function LiveTvPlayer({
     miniGuideVirtualizer.scrollToIndex(activeIndex, { align: "center" });
   }, [channel.id, filteredMiniGuideChannels, isMiniGuideOpen, miniGuideVirtualizer]);
 
-  const statusMessage = useMemo(() => {
-    if (status === "tuning" || status === "retrying") {
-      if (retryInfo) {
-        if (retryInfo.nextVariant === "aac") {
-          return "Switching to AAC audio compatibility...";
-        }
-        if (retryInfo.nextVariant) {
-          return `Switching to ${formatVariantLabel(retryInfo.nextVariant)}...`;
-        }
-        return `Reconnecting (attempt ${retryInfo.attempt} of ${retryInfo.maxAttempts})...`;
-      }
-      return status === "retrying" ? "Reconnecting..." : `Tuning ${channel.name}...`;
-    }
-    return null;
-  }, [channel.name, retryInfo, status]);
+  const statusMessage = describeConnecting(status, retryInfo, channel.name);
 
   const steppedFallbackVariant = nextVariant(activeVariant);
   const canSuggestQualitySwitch =
@@ -631,7 +621,7 @@ export function LiveTvPlayer({
         )}
 
         {/* Tuning / Retrying overlay */}
-        {(status === "tuning" || status === "retrying") && statusMessage && (
+        {statusMessage && (
           <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/45 backdrop-blur-[2px]">
             <Loader2 className="h-10 w-10 animate-spin text-white/90" />
             <p className="text-sm font-medium text-white/90">{statusMessage}</p>
@@ -735,6 +725,27 @@ export function LiveTvPlayer({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {onOpenMultiView && (
+              <button
+                type="button"
+                onClick={onOpenMultiView}
+                aria-label="Multi-view"
+                title="Watch this channel in multi-view"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/10 px-3 text-xs font-medium text-white transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none"
+              >
+                <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Multi-view</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openShortcuts}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              className="hidden h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 focus-visible:ring-2 focus-visible:ring-white focus-visible:outline-none sm:inline-flex"
+            >
+              <Keyboard className="h-4 w-4" aria-hidden="true" />
+            </button>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600/90 px-2.5 py-1 text-xs font-semibold tracking-wide text-white">
               <span className="h-1.5 w-1.5 rounded-full bg-white" />
               LIVE
@@ -846,7 +857,7 @@ export function LiveTvPlayer({
               <div className="ms-1 flex items-center gap-1 rounded-full bg-white/10 p-0.5">
                 <button
                   type="button"
-                  onClick={() => channelStep(-1)}
+                  onClick={() => channelStep(1)}
                   aria-label="Channel Down"
                   title="Channel Down (Down Arrow)"
                   className="inline-flex h-8 w-8 items-center justify-center rounded-full text-white transition hover:bg-white/15"
@@ -855,7 +866,7 @@ export function LiveTvPlayer({
                 </button>
                 <button
                   type="button"
-                  onClick={() => channelStep(1)}
+                  onClick={() => channelStep(-1)}
                   aria-label="Channel Up"
                   title="Channel Up (Up Arrow)"
                   className="inline-flex h-8 w-8 items-center justify-center rounded-full text-white transition hover:bg-white/15"
@@ -1029,10 +1040,10 @@ export function LiveTvPlayer({
               <div className="flex gap-1.5 overflow-x-auto pe-6 pb-0.5">
                 <button
                   type="button"
-                  onClick={() => setMiniGuideGroupFilter("all")}
+                  onClick={() => onSelectGroup("all")}
                   className={cn(
                     "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition",
-                    miniGuideGroupFilter === "all"
+                    activeGroup === "all"
                       ? "bg-white text-black"
                       : "bg-white/10 text-white/80 hover:bg-white/20",
                   )}
@@ -1041,24 +1052,24 @@ export function LiveTvPlayer({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMiniGuideGroupFilter("favorites")}
+                  onClick={() => onSelectGroup("favorites")}
                   className={cn(
                     "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition",
-                    miniGuideGroupFilter === "favorites"
+                    activeGroup === "favorites"
                       ? "bg-white text-black"
                       : "bg-white/10 text-white/80 hover:bg-white/20",
                   )}
                 >
                   Favorites
                 </button>
-                {nonEmptyGroups.map((group) => (
+                {groups.map((group) => (
                   <button
                     key={group.id}
                     type="button"
-                    onClick={() => setMiniGuideGroupFilter(group.id)}
+                    onClick={() => onSelectGroup(group.id)}
                     className={cn(
                       "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition",
-                      miniGuideGroupFilter === group.id
+                      activeGroup === group.id
                         ? "bg-white text-black"
                         : "bg-white/10 text-white/80 hover:bg-white/20",
                     )}
@@ -1141,6 +1152,8 @@ export function LiveTvPlayer({
           </div>
         </aside>
       )}
+
+      <LiveTvShortcutsDialog open={isShortcutsOpen} onOpenChange={setIsShortcutsOpen} />
     </>
   );
 }

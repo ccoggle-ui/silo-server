@@ -20,8 +20,6 @@ import {
   VolumeX,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useAudiobookPlaybackController } from "@/pages/audiobooks/player/audiobookPlaybackContext";
-import { useWatchPlaybackController } from "@/playback/watchPlaybackContext";
 import {
   deleteRecordingHlsSession,
   GatewayProblemError,
@@ -42,6 +40,7 @@ import {
   describeRecordingError,
   recordingRefreshDelayMs,
 } from "./recordingPlayback";
+import { useOtherPlayback } from "./useOtherPlayback";
 
 const SKIP_BACK_SECONDS = 15;
 const SKIP_FORWARD_SECONDS = 30;
@@ -969,8 +968,6 @@ export function RecordingPlayer({
   onBack,
 }: RecordingPlayerProps) {
   const { stopPlayback: stopLiveTv, registerPendingSlotRelease } = useLiveTvPlayback();
-  const watchPlayback = useWatchPlaybackController();
-  const audiobookPlayback = useAudiobookPlaybackController();
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -978,13 +975,9 @@ export function RecordingPlayer({
   const engineRef = useRef<RecordingPlaybackEngine | null>(null);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const recordingRef = useRef(recording);
-  const watchPlaybackRef = useRef(watchPlayback);
-  const audiobookPlaybackRef = useRef(audiobookPlayback);
 
   useLayoutEffect(() => {
     recordingRef.current = recording;
-    watchPlaybackRef.current = watchPlayback;
-    audiobookPlaybackRef.current = audiobookPlayback;
   });
 
   const [snapshot, setSnapshot] = useState<RecordingPlayerSnapshot>(() => ({
@@ -1012,14 +1005,8 @@ export function RecordingPlayer({
   const shownPosition = scrubPosition ?? position;
   const pipSupported = typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled);
 
-  const stopOtherPlayers = useCallback(() => {
-    if (watchPlaybackRef.current.state.request !== null) {
-      watchPlaybackRef.current.stopPlayback();
-    }
-    if (audiobookPlaybackRef.current != null && audiobookPlaybackRef.current.activeRequest) {
-      audiobookPlaybackRef.current.stopPlayback();
-    }
-  }, []);
+  // The recording also stops when VOD or audiobook playback newly starts, as Live TV does.
+  const stopOtherPlayers = useOtherPlayback(useCallback(() => engineRef.current?.stop(), []));
 
   // Only the recording's id restarts playback; list refreshes update the other fields.
   const recordingId = recording.id;
@@ -1045,25 +1032,6 @@ export function RecordingPlayer({
       registerPendingSlotRelease(engine.dispose());
     };
   }, [baseUrl, hasDvrAac, recordingId, registerPendingSlotRelease, stopLiveTv, stopOtherPlayers]);
-
-  // Stop the recording when VOD or audiobook playback newly starts, as Live TV does.
-  const watchRequest = watchPlayback.state.request;
-  const audiobookRequest = audiobookPlayback?.activeRequest ?? null;
-  const prevWatchRequestRef = useRef(watchRequest);
-  const prevAudiobookRequestRef = useRef(audiobookRequest);
-
-  useEffect(() => {
-    const watchStarted = watchRequest !== null && watchRequest !== prevWatchRequestRef.current;
-    const audiobookStarted =
-      audiobookRequest !== null && audiobookRequest !== prevAudiobookRequestRef.current;
-
-    prevWatchRequestRef.current = watchRequest;
-    prevAudiobookRequestRef.current = audiobookRequest;
-
-    if (watchStarted || audiobookStarted) {
-      engineRef.current?.stop();
-    }
-  }, [audiobookRequest, watchRequest]);
 
   const forceHudVisible = status !== "ready" || paused || scrubPosition !== null;
   const showHud = forceHudVisible || !hudIdleHidden;

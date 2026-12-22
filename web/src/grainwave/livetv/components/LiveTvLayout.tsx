@@ -1,13 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router";
-import { Bell, CalendarDays, CircleDot, Keyboard, Radio, Settings, Trophy, Tv } from "lucide-react";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
+import {
+  Bell,
+  CalendarDays,
+  CircleDot,
+  Keyboard,
+  LayoutGrid,
+  Radio,
+  Settings,
+  Trophy,
+  Tv,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useLiveTvAccess } from "../api/queries";
+import { canUseMultiView, MULTI_VIEW_PATH } from "../multiview/multiViewAccess";
 import { LiveTvShortcutsDialog } from "./LiveTvShortcutsDialog";
+import { useShortcutsHotkey } from "./useShortcutsHotkey";
 
 const NAV_ITEMS = [
   { to: "/tv", label: "Channels", icon: Tv, end: true },
@@ -62,36 +74,6 @@ function useTabScroll() {
   return { navRef, hidden };
 }
 
-const TEXT_ENTRY_SELECTOR =
-  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
-
-/** Calls `onOpen` when `?` is pressed outside text fields and open dialogs or menus. */
-function useShortcutsHotkey(onOpen: () => void) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key !== "?" ||
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey
-      ) {
-        return;
-      }
-      if (event.target instanceof Element && event.target.closest(TEXT_ENTRY_SELECTOR)) {
-        return;
-      }
-      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) {
-        return;
-      }
-      event.preventDefault();
-      onOpen();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onOpen]);
-}
-
 export function LiveTvLayout() {
   const { me } = useLiveTvAccess();
   const { navRef, hidden } = useTabScroll();
@@ -120,6 +102,14 @@ export function LiveTvLayout() {
               >
                 {me.streamLimit} streams
               </Badge>
+            ) : null}
+            {canUseMultiView(me) ? (
+              <Button asChild variant="outline" size="sm">
+                <Link to={MULTI_VIEW_PATH}>
+                  <LayoutGrid className="size-3.5" aria-hidden="true" />
+                  <span className="max-sm:sr-only">Multi-view</span>
+                </Link>
+              </Button>
             ) : null}
             <Button
               type="button"

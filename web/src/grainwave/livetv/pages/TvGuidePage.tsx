@@ -44,6 +44,7 @@ import {
 import type { ChannelDto, GuideChunkParams, GuideProgrammeDto, GuideResponse } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
 import { ProgrammeSheet } from "../components/ProgrammeSheet";
+import { watchGroupState } from "../player/watchGroup";
 import {
   type GroupFilter,
   normalizeChannelIds,
@@ -759,7 +760,7 @@ export function TvGuidePage() {
   };
 
   const handleWatchChannel = (channelId: number) => {
-    void navigate(`/tv/watch/${channelId}`);
+    void navigate(`/tv/watch/${channelId}`, { state: watchGroupState(activeGroup) });
   };
 
   const handleToggleFavorite = (channelId: number) => {

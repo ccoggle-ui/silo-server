@@ -1,18 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Loader2, Tv } from "lucide-react";
+import { toast } from "sonner";
 import { useRootHeightProperty } from "@/hooks/useRootHeightProperty";
 import { cn } from "@/lib/utils";
 import {
   useLiveTvAccess,
+  useLiveTvChannelOrder,
   useLiveTvChannels,
   useLiveTvFavorites,
   useLiveTvNow,
   useToggleLiveTvFavorite,
 } from "../api/queries";
 import type { ChannelDto } from "../api/types";
+import { canUseMultiView, MULTI_VIEW_PATH } from "../multiview/multiViewAccess";
+import {
+  compareChannelsByNumber,
+  type GroupFilter,
+  normalizeChannelIds,
+  orderGroups,
+  resolveGroupFilter,
+  selectChannels,
+} from "../prefs/channelOrder";
+import { useGuidePreferences } from "../prefs/guidePreferences";
 import { LiveTvBackgroundBar } from "./LiveTvBackgroundBar";
 import {
   isLiveTvSessionActive,
@@ -24,18 +36,10 @@ import { LiveTvPlayer } from "./LiveTvPlayer";
 import { useBackgroundIdleRelease, useIsDocumentHidden } from "./useBackgroundIdleRelease";
 import { useLiveStreamEngine, type LiveStreamEngine } from "./useLiveStreamEngine";
 import { useSlotPosition } from "./useSlotPosition";
+import { readWatchGroup } from "./watchGroup";
 
-function compareChannels(a: ChannelDto, b: ChannelDto): number {
-  if (a.number != null && b.number != null && a.number !== b.number) {
-    return a.number - b.number;
-  }
-  if (a.number != null && b.number == null) {
-    return -1;
-  }
-  if (a.number == null && b.number != null) {
-    return 1;
-  }
-  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+function showErrorToast(message: string): void {
+  toast.error(message);
 }
 
 interface ForegroundControlsProps {
@@ -47,20 +51,56 @@ interface ForegroundControlsProps {
 
 function ForegroundControls({ engine, containerRef, baseUrl, channel }: ForegroundControlsProps) {
   const navigate = useNavigate();
+  const { state: locationState } = useLocation();
+  const { me } = useLiveTvAccess();
   const channelsQuery = useLiveTvChannels(baseUrl);
   const nowQuery = useLiveTvNow(baseUrl);
   const favoritesQuery = useLiveTvFavorites(baseUrl);
+  const orderQuery = useLiveTvChannelOrder(baseUrl);
   const { mutate: toggleFavorite } = useToggleLiveTvFavorite(baseUrl);
+  const { preferences } = useGuidePreferences();
+  const { hiddenGroupIds, groupOrder } = preferences;
 
   const channels = useMemo(
-    () => [...(channelsQuery.data?.channels ?? [])].sort(compareChannels),
+    () => [...(channelsQuery.data?.channels ?? [])].sort(compareChannelsByNumber),
     [channelsQuery.data],
   );
-  const groups = useMemo(() => channelsQuery.data?.groups ?? [], [channelsQuery.data]);
+  const groups = useMemo(
+    () =>
+      orderGroups(channelsQuery.data?.groups ?? [], channels, groupOrder).filter(
+        (group) => !hiddenGroupIds.includes(group.id),
+      ),
+    [channels, channelsQuery.data, groupOrder, hiddenGroupIds],
+  );
+
+  // Channel up and down move through the group being watched, in that group's own order, as in the
+  // Android app. The mini guide switches the group.
+  const [chosenGroup, setChosenGroup] = useState<GroupFilter>(() => readWatchGroup(locationState));
+  const activeGroup = resolveGroupFilter(chosenGroup, groups);
+  const groupChannels = useMemo(
+    () =>
+      selectChannels({
+        channels,
+        filter: activeGroup,
+        favoriteIds: favoritesQuery.data?.channelIds ?? [],
+        orderIds: orderQuery.data?.channelIds ?? [],
+        hiddenGroupIds,
+      }),
+    [activeGroup, channels, favoritesQuery.data, hiddenGroupIds, orderQuery.data],
+  );
   const nowMap = useMemo(() => nowQuery.data?.channels ?? {}, [nowQuery.data]);
   const favoriteIds = useMemo(
-    () => new Set<string>(favoritesQuery.data?.channelIds ?? []),
+    () => new Set(normalizeChannelIds(favoritesQuery.data?.channelIds ?? [])),
     [favoritesQuery.data],
+  );
+
+  const handleToggleFavorite = useCallback(
+    (channelId: number) => {
+      toggleFavorite(channelId, {
+        onError: (error) => showErrorToast(error.message || "Could not update favourites"),
+      });
+    },
+    [toggleFavorite],
   );
 
   const handleSelectChannel = useCallback(
@@ -78,10 +118,14 @@ function ForegroundControls({ engine, containerRef, baseUrl, channel }: Foregrou
       channel={channels.find((item) => item.id === channel.id) ?? channel}
       channels={channels}
       groups={groups}
+      activeGroup={activeGroup}
+      groupChannels={groupChannels}
+      onSelectGroup={setChosenGroup}
       favoriteIds={favoriteIds}
       nowMap={nowMap}
       onSelectChannel={handleSelectChannel}
-      onToggleFavorite={toggleFavorite}
+      onToggleFavorite={handleToggleFavorite}
+      onOpenMultiView={canUseMultiView(me) ? () => void navigate(MULTI_VIEW_PATH) : undefined}
       onBack={() => void navigate("/tv")}
     />
   );
@@ -183,7 +227,7 @@ export default function LiveTvPlaybackHost() {
   // A picture-in-picture window without a stream would stay open and black.
   useEffect(() => {
     if (
-      status === "suspended" &&
+      (status === "suspended" || status === "error") &&
       document.pictureInPictureElement &&
       document.pictureInPictureElement === videoRef.current
     ) {

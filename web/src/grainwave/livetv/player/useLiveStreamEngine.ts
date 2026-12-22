@@ -160,12 +160,20 @@ export function useLiveStreamEngine({
   const keepPausedRef = useRef(false);
   const hasEnded = status === "idle" || status === "suspended" || status === "error";
 
-  // Declared before the attach effect so a new channel or a resumed session starts playing.
+  const [isPaused, setIsPaused] = useState(false);
+
+  // A new channel or a resumed session starts playing, whatever the last one was doing.
+  const playKey = `${sourceKey}:${hasEnded}`;
+  const [lastPlayKey, setLastPlayKey] = useState(playKey);
+  if (playKey !== lastPlayKey) {
+    setLastPlayKey(playKey);
+    setIsPaused(false);
+  }
+  // Declared before the attach effect, which reads the ref.
   useEffect(() => {
     keepPausedRef.current = false;
-  }, [hasEnded, sourceKey]);
+  }, [playKey]);
 
-  const [isPaused, setIsPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(1);
   const [isPipActive, setIsPipActive] = useState(false);
@@ -450,6 +458,11 @@ export function useLiveStreamEngine({
     }
     if (video.paused) {
       keepPausedRef.current = false;
+      if (!isAttachedRef.current) {
+        // Nothing to play yet; the stream starts by itself once it reconnects.
+        setIsPaused(false);
+        return;
+      }
       video.play().catch(() => {});
     } else {
       video.pause();

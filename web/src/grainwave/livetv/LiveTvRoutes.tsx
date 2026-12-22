@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { LiveTvAccessGate } from "./components/LiveTvAccessGate";
 import { LiveTvLayout } from "./components/LiveTvLayout";
+import { MultiViewSkeleton } from "./multiview/MultiViewSkeleton";
 import { LiveTvBrowsePage } from "./pages/LiveTvBrowsePage";
 import { LiveTvRecordingWatchPage } from "./pages/LiveTvRecordingWatchPage";
 import { LiveTvSettingsPage } from "./pages/LiveTvSettingsPage";
@@ -10,6 +12,8 @@ import { RecordingsPage } from "./pages/RecordingsPage";
 import { RemindersPage } from "./pages/RemindersPage";
 import { SportsHubPage } from "./pages/SportsHubPage";
 import { TvGuidePage } from "./pages/TvGuidePage";
+
+const MultiViewPage = lazy(() => import("./pages/MultiViewPage"));
 
 export function LiveTvRoutes() {
   return (
@@ -32,6 +36,16 @@ export function LiveTvRoutes() {
         element={
           <LiveTvAccessGate>
             <LiveTvWatchPage />
+          </LiveTvAccessGate>
+        }
+      />
+      <Route
+        path="multiview"
+        element={
+          <LiveTvAccessGate>
+            <Suspense fallback={<MultiViewSkeleton />}>
+              <MultiViewPage />
+            </Suspense>
           </LiveTvAccessGate>
         }
       />

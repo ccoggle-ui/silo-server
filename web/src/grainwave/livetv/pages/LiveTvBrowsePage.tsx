@@ -36,6 +36,7 @@ import type { ChannelDto, GuideProgrammeDto } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
 import { ChannelOrderDialog } from "../components/ChannelOrderDialog";
 import { ProgrammeSheet } from "../components/ProgrammeSheet";
+import { watchGroupState } from "../player/watchGroup";
 import {
   type GroupFilter,
   normalizeChannelIds,
@@ -234,7 +235,9 @@ export function LiveTvBrowsePage() {
   const allHidden = activeGroup === "all" && allChannels.length > 0 && allCount === 0;
 
   const handleWatchChannel = (channelId: number) => {
-    void navigate(`/tv/watch/${channelId}`);
+    void navigate(`/tv/watch/${channelId}`, {
+      state: watchGroupState(isSearchActive ? "all" : activeGroup),
+    });
   };
 
   const handleToggleFavorite = (channelId: number) => {
