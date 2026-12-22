@@ -616,18 +616,13 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
       };
 
       // Release current slot immediately before scheduling the replacement attempt.
-      if (decision.refreshUrl) {
-        void releaseActiveSession();
-      } else if (current.hlsUrl && current.expiresAt) {
-        // The same URL stays in use, so it still has to be renewed before it expires.
-        scheduleRenewal(generationRef.current, baseUrl, channel, activeVariant, current.expiresAt);
-      }
+      void releaseActiveSession();
 
       setState((prev) => ({
         ...prev,
         status: "retrying",
-        hlsUrl: decision.refreshUrl ? null : prev.hlsUrl,
-        expiresAt: decision.refreshUrl ? null : prev.expiresAt,
+        hlsUrl: null,
+        expiresAt: null,
         retryInfo,
         error: null,
       }));
@@ -638,35 +633,16 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
         if (generationRef.current !== scheduledGen) {
           return;
         }
-        if (decision.refreshUrl) {
-          void startTune(baseUrl, channel, {
-            variantOverride: nextVariantToUse,
-            isRetry: true,
-            resetRetryHistory: false,
-            preserveSupportsFlag: true,
-            retryInfo,
-          });
-        } else {
-          // Non-refresh retry (e.g. 503 with existing URL or re-attempting same URL).
-          if (!activeHlsUrlRef.current) {
-            void startTune(baseUrl, channel, {
-              variantOverride: nextVariantToUse,
-              isRetry: true,
-              resetRetryHistory: false,
-              preserveSupportsFlag: true,
-              retryInfo,
-            });
-          } else {
-            setState((prev) => ({
-              ...prev,
-              status: "tuning",
-              retryInfo,
-            }));
-          }
-        }
+        void startTune(baseUrl, channel, {
+          variantOverride: nextVariantToUse,
+          isRetry: true,
+          resetRetryHistory: false,
+          preserveSupportsFlag: true,
+          retryInfo,
+        });
       }, decision.delayMs);
     },
-    [clearTimers, releaseActiveSession, scheduleRenewal, startTune],
+    [clearTimers, releaseActiveSession, startTune],
   );
 
   useLayoutEffect(() => {

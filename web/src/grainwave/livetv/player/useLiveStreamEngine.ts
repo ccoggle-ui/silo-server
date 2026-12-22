@@ -8,6 +8,11 @@ import type { LiveTvPlaybackStatus } from "./LiveTvPlaybackContext";
 
 const STALL_TIMEOUT_MS = 12_000;
 const MEDIA_RECOVER_COOLDOWN_MS = 15_000;
+/**
+ * The TV server sometimes never finishes sending a channel's first playlist, and forgets a viewer
+ * who has asked for nothing for about 12 seconds. Asking again before then keeps the session.
+ */
+const FIRST_PLAYLIST_TIMEOUT_MS = 8_000;
 
 let hlsModulePromise: Promise<typeof HlsType> | null = null;
 
@@ -266,6 +271,14 @@ export function useLiveStreamEngine({
           backBufferLength: 30,
           liveSyncDurationCount: 3,
           liveMaxLatencyDurationCount: 8,
+          manifestLoadPolicy: {
+            default: {
+              maxTimeToFirstByteMs: Infinity,
+              maxLoadTimeMs: FIRST_PLAYLIST_TIMEOUT_MS,
+              timeoutRetry: { maxNumRetry: 3, retryDelayMs: 0, maxRetryDelayMs: 0 },
+              errorRetry: { maxNumRetry: 1, retryDelayMs: 1_000, maxRetryDelayMs: 8_000 },
+            },
+          },
         });
         hlsRef.current = hls;
 

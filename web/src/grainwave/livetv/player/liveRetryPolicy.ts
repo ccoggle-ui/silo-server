@@ -50,11 +50,11 @@ export type LiveErrorKind =
   | "upstream_unavailable"
   | "unexpected";
 
+/** Every retry opens a new stream session: the TV server may have closed the old one for good. */
 export type LiveRetryDecision =
   | {
       action: "retry";
       delayMs: number;
-      refreshUrl: boolean;
       nextVariant: StreamVariant | null;
       attempt: number;
       maxAttempts: number;
@@ -106,7 +106,6 @@ function decideIoRefresh(history: LiveRetryHistory, nowMs: number): LiveRetryDec
   return {
     action: "retry",
     delayMs,
-    refreshUrl: true,
     nextVariant: null,
     attempt,
     maxAttempts: MAX_URL_REFRESHES,
@@ -130,7 +129,6 @@ function decideAuthRefresh(failure: LiveFailure, history: LiveRetryHistory): Liv
   return {
     action: "retry",
     delayMs: 0,
-    refreshUrl: true,
     nextVariant: null,
     attempt,
     maxAttempts: MAX_AUTH_REFRESHES,
@@ -153,7 +151,6 @@ function decideUnavailable(failure: LiveFailure, history: LiveRetryHistory): Liv
   return {
     action: "retry",
     delayMs: failure.retryAfterMs ?? DEFAULT_RETRY_AFTER_MS,
-    refreshUrl: false,
     nextVariant: null,
     attempt,
     maxAttempts: MAX_UNAVAILABLE_RETRIES,
@@ -183,7 +180,6 @@ export function decideLiveRetry(
         return {
           action: "retry",
           delayMs: 0,
-          refreshUrl: true,
           nextVariant: "aac",
           attempt,
           maxAttempts: MAX_VARIANT_STEPS,
@@ -200,7 +196,6 @@ export function decideLiveRetry(
           return {
             action: "retry",
             delayMs: VARIANT_STEP_DELAY_MS,
-            refreshUrl: true,
             nextVariant: stepped,
             attempt,
             maxAttempts: MAX_VARIANT_STEPS,
@@ -226,7 +221,6 @@ export function decideLiveRetry(
           return {
             action: "retry",
             delayMs: VARIANT_STEP_DELAY_MS,
-            refreshUrl: true,
             nextVariant: stepped,
             attempt,
             maxAttempts: MAX_VARIANT_STEPS,

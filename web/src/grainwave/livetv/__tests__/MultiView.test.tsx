@@ -27,6 +27,7 @@ const { gateway, hlsInstances, FakeHls } = vi.hoisted(() => {
     attachMedia() {
       this.handlers.get("manifestParsed")?.("manifestParsed");
     }
+    recoverMediaError() {}
     destroy() {
       this.destroyed = true;
     }
@@ -431,6 +432,36 @@ describe("multi-view", () => {
     await click(button("Retry Sport"));
     expect(events).toEqual(["delete:2", "post:2"]);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("opens a new stream when the TV server has dropped the old one", async () => {
+    await openGrid([1, 2]);
+    await failStream(2, { response: { code: 503 } });
+    await flush(3_000);
+
+    expect(events).toEqual(["delete:2", "post:2"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("reconnects after a decoding error on AAC, and gives up only if it keeps failing", async () => {
+    const decodeError = { fatal: true, type: "mediaError", details: "bufferAppendError" };
+    await openGrid([1]);
+    await failStream(1, CODEC_ERROR);
+    events.length = 0;
+
+    // The first error is recovered inside the player, the second needs a new stream.
+    await failStream(1, decodeError);
+    await failStream(1, decodeError);
+    expect(events).toEqual(["delete:1", "post:1"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await failStream(1, decodeError);
+      await failStream(1, decodeError);
+      await flush(8_000);
+    }
+    expect(within(tile("News")).getByRole("alert")).toHaveTextContent("Can't play this channel");
+    expect(held.size).toBe(0);
   });
 
   it("renews each stream before its URL expires", async () => {

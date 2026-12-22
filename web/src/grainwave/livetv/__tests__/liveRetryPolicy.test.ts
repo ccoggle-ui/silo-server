@@ -28,7 +28,6 @@ describe("liveRetryPolicy", () => {
     expect(decision.action).toBe("retry");
     if (decision.action === "retry") {
       expect(decision.delayMs).toBe(0);
-      expect(decision.refreshUrl).toBe(true);
       expect(decision.nextVariant).toBe("aac");
       expect(decision.history.urlRefreshCount).toBe(0);
       expect(decision.history.variantStepCount).toBe(1);
@@ -80,7 +79,6 @@ describe("liveRetryPolicy", () => {
       expect(decision.action).toBe("retry");
       if (decision.action === "retry") {
         delays.push(decision.delayMs);
-        expect(decision.refreshUrl).toBe(true);
         history = decision.history;
       }
     }
@@ -113,7 +111,6 @@ describe("liveRetryPolicy", () => {
     expect(first.action).toBe("retry");
     if (first.action === "retry") {
       expect(first.delayMs).toBe(0);
-      expect(first.refreshUrl).toBe(true);
       const second = decideLiveRetry({ kind: "FORBIDDEN" }, first.history, 100);
       expect(second.action).toBe("give_up");
       if (second.action === "give_up") {
@@ -122,7 +119,7 @@ describe("liveRetryPolicy", () => {
     }
   });
 
-  it("retries 503 UNAVAILABLE on the same URL using Retry-After or 3000ms default", () => {
+  it("retries 503 UNAVAILABLE three times using Retry-After or 3000ms default", () => {
     let history = createInitialRetryHistory();
     const first = decideLiveRetry(
       { kind: "UNAVAILABLE", status: 503, retryAfterMs: 5_000, reason: "backend_unavailable" },
@@ -132,7 +129,6 @@ describe("liveRetryPolicy", () => {
     expect(first.action).toBe("retry");
     if (first.action === "retry") {
       expect(first.delayMs).toBe(5_000);
-      expect(first.refreshUrl).toBe(false);
       history = first.history;
     }
 

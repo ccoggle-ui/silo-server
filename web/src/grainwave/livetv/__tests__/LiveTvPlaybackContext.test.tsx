@@ -257,17 +257,22 @@ describe("LiveTvPlaybackContext", () => {
     expect(mockIssueHlsStream).toHaveBeenCalledTimes(1);
   });
 
-  it("drops a pending 503 retry once the stream is renewed", async () => {
+  it("replaces the stream session after a 503, freeing the old slot first", async () => {
     vi.useFakeTimers();
     try {
-      let issued = 0;
+      const calls: string[] = [];
       mockIssueHlsStream.mockImplementation(async () => {
-        issued += 1;
+        calls.push("post");
+        const token = calls.filter((call) => call === "post").length;
         return {
-          url: `${BASE_URL}/hls/token-${issued}/master.m3u8`,
+          url: `${BASE_URL}/hls/token-${token}/master.m3u8`,
           expiresAt: futureIso(8),
           variant: "source",
         };
+      });
+      mockDeleteHlsSession.mockImplementation(async (url: string) => {
+        calls.push(`delete ${url}`);
+        return true;
       });
       const { result } = renderHook(() => useLiveTvPlayback(), {
         wrapper: createWrapper(queryClient),
@@ -276,24 +281,14 @@ describe("LiveTvPlaybackContext", () => {
         await result.current.tuneChannel(BASE_URL, CHANNEL_1);
       });
       act(() => {
-        result.current.reportPlaybackFailure({
-          kind: "UNAVAILABLE",
-          retryAfterMs: 9 * 3_600_000,
-        });
+        result.current.reportPlaybackFailure({ kind: "UNAVAILABLE", status: 503 });
       });
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(8 * 3_600_000 - 1_000);
-      });
-      expect(issued).toBe(2);
-      act(() => {
-        result.current.reportPlaybackPlaying();
+        await vi.advanceTimersByTimeAsync(3_000);
       });
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2 * 3_600_000);
-      });
-      expect(result.current.status).toBe("playing");
-      expect(issued).toBe(2);
+      expect(calls).toEqual(["post", `delete ${BASE_URL}/hls/token-1/master.m3u8`, "post"]);
+      expect(result.current.hlsUrl).toBe(`${BASE_URL}/hls/token-2/master.m3u8`);
     } finally {
       vi.useRealTimers();
     }

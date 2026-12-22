@@ -133,13 +133,6 @@ class TileSession {
 
     const { activeVariant } = this.state;
     const canUseAac = activeVariant === "source" && this.supportsVariants;
-    const isUnplayable =
-      failure.kind === "AUDIO_CODEC_UNSUPPORTED" ||
-      (failure.kind === "VIDEO_STALL_OR_DECODE" && failure.reason !== "stall_timeout");
-    if (isUnplayable && !canUseAac) {
-      this.fail(UNPLAYABLE_ERROR);
-      return;
-    }
 
     // Without other variants, the policy reconnects to the same one instead of converting video.
     const decision = decideLiveRetry(
@@ -148,7 +141,12 @@ class TileSession {
       Date.now(),
     );
     if (decision.action === "give_up") {
-      this.fail(buildErrorState(decision.errorKind, decision.reason));
+      const isUnplayable =
+        failure.kind === "AUDIO_CODEC_UNSUPPORTED" ||
+        (failure.kind === "VIDEO_STALL_OR_DECODE" && failure.reason !== "stall_timeout");
+      this.fail(
+        isUnplayable ? UNPLAYABLE_ERROR : buildErrorState(decision.errorKind, decision.reason),
+      );
       return;
     }
 
@@ -156,17 +154,10 @@ class TileSession {
     const variant: TileVariant = decision.nextVariant === null ? activeVariant : "aac";
     const { attempt, maxAttempts, nextVariant } = decision;
     const retryInfo: LiveTvRetryInfo = { attempt, maxAttempts, nextVariant };
-    if (decision.refreshUrl) {
-      void this.interruptAndRelease();
-    }
-    this.update({ status: "retrying", hlsUrl: this.ownedUrl, retryInfo });
+    void this.interruptAndRelease();
+    this.update({ status: "retrying", hlsUrl: null, retryInfo });
     this.retryTimer = setTimeout(() => {
-      if (this.ownedUrl) {
-        // The gateway was briefly unavailable. Showing the same stream again reloads it.
-        this.update({ status: "tuning" });
-      } else {
-        void this.open(variant, "retrying", retryInfo);
-      }
+      void this.open(variant, "retrying", retryInfo);
     }, decision.delayMs);
   };
 

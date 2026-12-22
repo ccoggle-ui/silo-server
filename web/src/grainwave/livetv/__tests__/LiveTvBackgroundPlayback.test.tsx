@@ -335,16 +335,16 @@ describe("Live TV background playback", () => {
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
   });
 
-  it("still renews a stream that recovered from a 503 on the same URL", async () => {
+  it("still renews a stream that recovered from a 503", async () => {
     await openWatchPage();
     act(() => {
       hlsInstances[0]?.handlers.get("hlsError")?.("hlsError", { response: { code: 503 } });
     });
     await flush(60_000);
-    expect(events).toEqual(["post:1"]);
+    expect(events).toEqual(["post:1", "delete:1", "post:1"]);
 
     await flush(8 * 3_600_000 - 120_000);
-    expect(events).toEqual(["post:1", "delete:1", "post:1"]);
+    expect(events).toEqual(["post:1", "delete:1", "post:1", "delete:2", "post:1"]);
   });
 
   it("stays paused when the stream reconnects", async () => {
