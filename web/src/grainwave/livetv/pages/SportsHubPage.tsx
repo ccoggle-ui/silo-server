@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import {
   AlertTriangle,
   CalendarDays,
@@ -269,19 +277,19 @@ export function SportsHubPage() {
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-5">
-      <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+      <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-center xl:justify-between xl:gap-6">
         <LeagueStrip
           leagues={leagues}
           selected={league}
           onSelect={setLeague}
           isLoading={scheduleQuery.isLoading}
         />
-        <div className="order-first flex shrink-0 gap-2 xl:order-none">
+        <div className="order-first flex shrink-0 flex-wrap gap-2 xl:order-none">
           <Button
             type="button"
             variant="outline"
             onClick={() => setFollowsOpen(true)}
-            className="max-sm:flex-1 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs"
+            className="max-sm:flex-1 max-sm:gap-1.5 max-sm:text-xs max-sm:has-[>svg]:px-2"
           >
             <Users aria-hidden="true" />
             My teams
@@ -294,16 +302,20 @@ export function SportsHubPage() {
           </Button>
           <Button
             type="button"
-            variant={hideScores ? "secondary" : "outline"}
+            variant="outline"
             aria-pressed={hideScores}
             onClick={() => {
               setHideScores(!hideScores);
               setSportsHideScores(!hideScores);
             }}
-            className="max-sm:flex-1 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs"
+            className={cn(
+              "max-sm:flex-1 max-sm:gap-1.5 max-sm:text-xs max-sm:has-[>svg]:px-2",
+              hideScores &&
+                "border-warning/40 bg-warning/15 text-warning-label hover:bg-warning/25 hover:text-warning-label",
+            )}
           >
-            {hideScores ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-            Hide scores
+            {hideScores ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}
+            {hideScores ? "Scores hidden" : "Hide scores"}
           </Button>
           <Button
             type="button"
@@ -311,7 +323,7 @@ export function SportsHubPage() {
             aria-expanded={showCalendar}
             aria-controls="sports-calendar"
             onClick={() => setShowCalendar(!showCalendar)}
-            className="max-sm:flex-1 max-sm:gap-1.5 max-sm:px-2 max-sm:text-xs"
+            className="max-sm:flex-1 max-sm:gap-1.5 max-sm:text-xs max-sm:has-[>svg]:px-2"
           >
             <CalendarDays aria-hidden="true" />
             Calendar
@@ -378,7 +390,7 @@ export function SportsHubPage() {
       ) : !hasSchedule ? (
         <BoardSkeleton />
       ) : (
-        <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+        <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[248px_minmax(0,1fr)]">
           <TeamsRail
             baseUrl={baseUrl}
             games={games}
@@ -503,10 +515,27 @@ function LeagueStrip({
     { id: "following", label: "Following" },
     ...leagues,
   ];
+
+  // The selected pill must stay on screen, or the strip looks like nothing is selected.
+  const stripRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const revealSelected = () => {
+      const strip = stripRef.current;
+      const pill = strip?.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (strip && pill) {
+        strip.scrollLeft = pill.offsetLeft - (strip.clientWidth - pill.offsetWidth) / 2;
+      }
+    };
+    revealSelected();
+    window.addEventListener("resize", revealSelected);
+    return () => window.removeEventListener("resize", revealSelected);
+  }, [selected]);
+
   return (
     <div className="min-w-0 flex-1">
       {/* The padding keeps focus rings inside the scroll box. */}
       <div
+        ref={stripRef}
         role="group"
         aria-label="Filter by league"
         className="relative -m-1 flex items-center gap-2 overflow-x-auto mask-r-from-[calc(100%-2.5rem)] p-1 pe-10 [scrollbar-width:none]"
@@ -521,7 +550,7 @@ function LeagueStrip({
               "inline-flex h-9 shrink-0 items-center rounded-full border px-3.5 text-sm font-bold tracking-wide whitespace-nowrap uppercase transition-colors",
               FOCUS_RING,
               selected === id
-                ? "border-primary bg-primary text-primary-foreground"
+                ? "border-primary bg-primary text-primary-foreground shadow-xs"
                 : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
             )}
           >
@@ -660,7 +689,7 @@ function BoardSkeleton() {
     <div
       aria-busy="true"
       aria-label="Loading games"
-      className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[280px_minmax(0,1fr)]"
+      className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[248px_minmax(0,1fr)]"
     >
       <div className="flex gap-3 overflow-hidden lg:flex-col">
         {[0, 1, 2].map((index) => (
@@ -828,7 +857,7 @@ function RailCard({
       onClick={() => onOpenGame(game)}
       style={teamStyle(game.league, team)}
       className={cn(
-        "bg-card hover:bg-accent flex h-24 w-full items-stretch overflow-hidden rounded-lg border border-transparent text-start transition-colors",
+        "bg-card hover:bg-accent flex h-full min-h-24 w-full items-stretch overflow-hidden rounded-lg border border-transparent text-start transition-colors",
         FOCUS_RING,
       )}
     >
@@ -840,14 +869,16 @@ function RailCard({
           size="lg"
         />
       </span>
-      <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 ps-2 pe-3">
-        <span className="text-foreground truncate font-bold">{team?.name ?? game.title}</span>
+      <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 py-1.5 ps-2 pe-3">
+        <span className="text-foreground line-clamp-2 shrink-0 leading-tight font-bold">
+          {team?.name ?? game.title}
+        </span>
         {opponent ? (
           showScores && hideScores ? (
             <span className="text-muted-foreground flex items-center gap-1.5 text-sm font-medium">
               {isAway ? "at" : "vs"} {opponent.abbr}
-              <span className="bg-foreground/12 text-foreground rounded-sm px-1.5 text-xs whitespace-nowrap">
-                Score hidden
+              <span className="bg-foreground/12 text-foreground rounded-sm px-1.5 text-xs whitespace-nowrap lg:capitalize">
+                <span className="lg:sr-only">Score </span>hidden
               </span>
             </span>
           ) : showScores ? (
@@ -907,9 +938,17 @@ function BugTeam({
         )}
       >
         <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-1.5 bg-(--team)" />
-        <SportsTeamBadge name={team.name} abbr={team.abbr} logo={team.logo} size="lg" />
+        <SportsTeamBadge
+          name={team.name}
+          abbr={team.abbr}
+          logo={team.logo}
+          size="lg"
+          className="@3xl:size-10 @4xl:size-14"
+        />
         <div className="min-w-0">
-          <p className="line-clamp-2 text-lg leading-tight font-bold @4xl:text-xl">{team.name}</p>
+          <p className="line-clamp-3 text-lg leading-tight font-bold @3xl:text-base @4xl:text-xl">
+            {team.name}
+          </p>
           {team.record ? (
             <p className="mt-0.5 text-sm text-white/85 tabular-nums">{team.record}</p>
           ) : null}
@@ -948,7 +987,7 @@ function ScoreBug({
   return (
     <section aria-label={`Featured live game: ${game.title}`} className="space-y-3">
       <div className="bg-card overflow-hidden rounded-xl">
-        <div className="grid grid-cols-1 @3xl:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 @3xl:grid-cols-[minmax(0,1fr)_8rem_minmax(0,1fr)] @4xl:grid-cols-[minmax(0,1fr)_9rem_minmax(0,1fr)]">
           <div className="order-first flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 @3xl:order-2 @3xl:flex-col @3xl:justify-center @3xl:px-2 @3xl:text-center">
             <LivePill />
             <p className="text-foreground text-lg leading-tight font-bold tabular-nums @3xl:text-2xl">
@@ -1026,7 +1065,7 @@ function LiveRowTeam({
     <span
       style={teamStyle(game.league, team)}
       className={cn(
-        "relative order-4 col-span-3 flex min-w-0 items-center gap-2.5 px-3 py-2.5 @3xl:order-none @3xl:col-span-1",
+        "relative order-4 col-span-3 flex min-w-0 items-center gap-3 px-3 py-2.5 @3xl:order-none @3xl:col-span-1",
         isTrailing(team, opponent, hideScores) ? "text-muted-foreground" : "text-foreground",
       )}
     >
@@ -1035,7 +1074,9 @@ function LiveRowTeam({
         className="absolute inset-x-3 bottom-0 h-1 bg-[color-mix(in_oklab,var(--team)_80%,white)]"
       />
       <SportsTeamBadge name={team.name} abbr={team.abbr} logo={team.logo} size="sm" />
-      <span className="min-w-0 flex-1 truncate font-bold">{team.name}</span>
+      <span className="line-clamp-2 min-w-0 flex-1 leading-tight font-bold @3xl:text-sm @5xl:text-base">
+        {team.name}
+      </span>
       <TeamScore team={team} hidden={hideScores} className="shrink-0 text-2xl leading-none" />
     </span>
   );
@@ -1058,7 +1099,7 @@ function LiveRow({
       onClick={() => onOpenGame(game, game.channelCount > 0 ? "channels" : "overview")}
       className={cn(
         "bg-card hover:bg-accent grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-stretch overflow-hidden rounded-lg border border-transparent text-start transition-colors",
-        "@3xl:grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,1fr)_10rem_6rem]",
+        "@3xl:grid-cols-[5rem_minmax(0,1fr)_minmax(0,1fr)_9rem_5.5rem]",
         FOCUS_RING,
       )}
     >

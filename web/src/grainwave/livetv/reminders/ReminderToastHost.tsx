@@ -89,7 +89,8 @@ export function ReminderToastHost() {
       role="region"
       aria-label="Programme reminders"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--playback-bar-clearance,0px)+1rem)] z-50 ms-auto flex max-h-[calc(100dvh-2rem)] max-w-sm flex-col gap-2.5 overflow-y-auto"
+      // The padding leaves room for the card shadows, which the scroll box would otherwise clip.
+      className="pointer-events-none fixed inset-x-0 bottom-(--playback-bar-clearance,0px) z-[60] ms-auto flex max-h-dvh max-w-[26rem] flex-col gap-2.5 overflow-y-auto p-4 pt-12 sm:max-w-[28rem] sm:ps-12"
     >
       {due.map((reminder) => {
         const channelId = parseSportsChannelId(reminder.channelId);
@@ -98,7 +99,7 @@ export function ReminderToastHost() {
         return (
           <div
             key={reminderKey(reminder)}
-            className="border-border bg-popover text-popover-foreground animate-in fade-in-0 slide-in-from-bottom-2 pointer-events-auto rounded-xl border p-4 shadow-lg motion-reduce:animate-none"
+            className="border-border bg-popover text-popover-foreground ring-foreground/15 animate-in fade-in-0 slide-in-from-bottom-2 pointer-events-auto rounded-xl border p-4 shadow-2xl ring-1 motion-reduce:animate-none"
           >
             <div className="flex items-start gap-3">
               <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-full">

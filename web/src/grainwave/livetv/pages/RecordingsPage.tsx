@@ -48,6 +48,8 @@ const RECORDING_WARNING_COUNT = 45;
 const MAX_RECORDING_MS = 24 * 60 * 60_000;
 const DEFAULT_RECORDING_MS = 60 * 60_000;
 const MAX_CHANNEL_MATCHES = 50;
+/** Shorter recordings show their exact length, such as "1m 25s". */
+const EXACT_DURATION_MS = 5 * 60_000;
 
 type StatusFilter = "all" | "ready" | "recording" | "scheduled" | "failed";
 
@@ -100,6 +102,12 @@ function compareRecordings(a: RecordingDto, b: RecordingDto): number {
 }
 
 function formatDuration(ms: number): string {
+  // Rounding a short recording to minutes can contradict the times shown next to it.
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (ms < EXACT_DURATION_MS && seconds % 60 !== 0) {
+    const wholeMinutes = Math.floor(seconds / 60);
+    return wholeMinutes === 0 ? `${seconds}s` : `${wholeMinutes}m ${seconds % 60}s`;
+  }
   const minutes = Math.max(1, Math.round(ms / 60_000));
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
