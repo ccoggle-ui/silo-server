@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "react-router";
 import { useOptionalAuth } from "@/hooks/useAuth";
 import { useCurrentProfile } from "@/hooks/useCurrentProfile";
 import { useAudiobookPlaybackController } from "@/pages/audiobooks/player/audiobookPlaybackContext";
@@ -35,7 +36,22 @@ import {
 } from "./liveRetryPolicy";
 import { getPreferredVariant } from "./preferredVariant";
 
-export type LiveTvPlaybackStatus = "idle" | "tuning" | "playing" | "retrying" | "error";
+/**
+ * `suspended` keeps the channel but holds no stream: the background player gave its slot back,
+ * and tuning again resumes it.
+ */
+export type LiveTvPlaybackStatus =
+  | "idle"
+  | "tuning"
+  | "playing"
+  | "retrying"
+  | "error"
+  | "suspended";
+
+/** The session holds a stream slot, or is about to ask for one. */
+export function isLiveTvSessionActive(status: LiveTvPlaybackStatus): boolean {
+  return status === "tuning" || status === "playing" || status === "retrying";
+}
 
 export interface LiveTvRetryInfo {
   attempt: number;
@@ -72,7 +88,16 @@ export interface LiveTvPlaybackContextValue {
     channel: ChannelDto,
     options?: TuneChannelOptions,
   ) => Promise<void>;
+  /** Tunes unless this channel already has a session, so returning from the background keeps it. */
+  ensureChannelTuned: (baseUrl: string, channel: ChannelDto) => Promise<void>;
   stopPlayback: () => Promise<void>;
+  /** Ends the session but keeps the channel, so `retryCurrentChannel` can resume it. */
+  suspendPlayback: () => Promise<void>;
+  /** The watch page's player area. Playback is in the background while this is null. */
+  foregroundSlot: HTMLElement | null;
+  setForegroundSlot: (slot: HTMLElement | null) => void;
+  /** Leaves playback running in the background, unless it had already failed. */
+  leaveWatchPage: () => void;
   switchVariant: (variant: StreamVariant) => Promise<void>;
   reportPlaybackPlaying: () => void;
   reportPlaybackFailure: (
@@ -234,6 +259,8 @@ const INITIAL_STATE: InternalPlaybackState = {
 };
 
 const LiveTvPlaybackContext = createContext<LiveTvPlaybackContextValue | null>(null);
+/** Separate from the playback state so the app layout re-renders only when this flips. */
+const LiveTvBackgroundContext = createContext(false);
 
 export function useLiveTvPlayback(): LiveTvPlaybackContextValue {
   const ctx = useContext(LiveTvPlaybackContext);
@@ -243,8 +270,20 @@ export function useLiveTvPlayback(): LiveTvPlaybackContextValue {
   return ctx;
 }
 
+export function isLiveTvWatchPath(pathname: string): boolean {
+  return pathname.startsWith("/tv/watch/");
+}
+
+/** False outside the provider, and on the pages that show a full-size player. */
+export function useLiveTvBackgroundBarVisible(): boolean {
+  const isInBackground = useContext(LiveTvBackgroundContext);
+  const { pathname } = useLocation();
+  return isInBackground && !isLiveTvWatchPath(pathname) && !pathname.startsWith("/watch/");
+}
+
 export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<InternalPlaybackState>(INITIAL_STATE);
+  const [foregroundSlot, setForegroundSlot] = useState<HTMLElement | null>(null);
   const queryClient = useQueryClient();
   const auth = useOptionalAuth();
   const { profile } = useCurrentProfile();
@@ -342,6 +381,33 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
 
   const stopPlayback = useCallback((): Promise<void> => {
     return stopPlaybackInternal();
+  }, [stopPlaybackInternal]);
+
+  const suspendPlayback = useCallback((): Promise<void> => {
+    if (!isLiveTvSessionActive(stateRef.current.status)) {
+      return Promise.resolve();
+    }
+    // A POST still in flight sees the new generation and deletes its own session.
+    generationRef.current += 1;
+    clearTimers();
+    retryHistoryRef.current = createInitialRetryHistory();
+    const deletePromise = releaseActiveSession();
+    setState((prev) => ({
+      ...prev,
+      status: "suspended",
+      hlsUrl: null,
+      expiresAt: null,
+      retryInfo: null,
+      error: null,
+      sessionGeneration: generationRef.current,
+    }));
+    return deletePromise.then(() => undefined);
+  }, [clearTimers, releaseActiveSession]);
+
+  const leaveWatchPage = useCallback((): void => {
+    if (stateRef.current.status === "error") {
+      void stopPlaybackInternal();
+    }
   }, [stopPlaybackInternal]);
 
   const scheduleRenewalRef = useRef<
@@ -587,6 +653,22 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
     });
   }, [startTune]);
 
+  const ensureChannelTuned = useCallback(
+    (baseUrl: string, channel: ChannelDto): Promise<void> => {
+      const current = stateRef.current;
+      if (current.baseUrl === baseUrl && current.channel?.id === channel.id) {
+        if (isLiveTvSessionActive(current.status)) {
+          return Promise.resolve();
+        }
+        if (current.status === "suspended") {
+          return retryCurrentChannel();
+        }
+      }
+      return tuneChannel(baseUrl, channel);
+    },
+    [retryCurrentChannel, tuneChannel],
+  );
+
   const reportPlaybackPlaying = useCallback((): void => {
     if (stableResetTimerRef.current === null) {
       const scheduledGen = generationRef.current;
@@ -599,7 +681,7 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
       }, STABLE_PLAYBACK_RESET_MS);
     }
     setState((prev) => {
-      if (prev.status === "idle" || prev.status === "error") {
+      if (!isLiveTvSessionActive(prev.status)) {
         return prev;
       }
       if (prev.status === "playing" && prev.retryInfo === null && prev.error === null) {
@@ -617,7 +699,7 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
   const reportPlaybackFailure = useCallback(
     (failure: Omit<LiveFailure, "currentVariant" | "supportsVariants">): void => {
       const current = stateRef.current;
-      if (current.status === "idle" || current.status === "error") {
+      if (!isLiveTvSessionActive(current.status)) {
         return;
       }
       const { baseUrl, channel, activeVariant, supportsVariants } = current;
@@ -813,7 +895,12 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       tuneChannel,
+      ensureChannelTuned,
       stopPlayback,
+      suspendPlayback,
+      foregroundSlot,
+      setForegroundSlot,
+      leaveWatchPage,
       switchVariant,
       reportPlaybackPlaying,
       reportPlaybackFailure,
@@ -821,16 +908,26 @@ export function LiveTvPlaybackProvider({ children }: { children: ReactNode }) {
       registerPendingSlotRelease,
     }),
     [
+      ensureChannelTuned,
+      foregroundSlot,
+      leaveWatchPage,
       registerPendingSlotRelease,
       reportPlaybackFailure,
       reportPlaybackPlaying,
       retryCurrentChannel,
       state,
       stopPlayback,
+      suspendPlayback,
       switchVariant,
       tuneChannel,
     ],
   );
 
-  return <LiveTvPlaybackContext.Provider value={value}>{children}</LiveTvPlaybackContext.Provider>;
+  return (
+    <LiveTvPlaybackContext.Provider value={value}>
+      <LiveTvBackgroundContext.Provider value={state.status !== "idle" && foregroundSlot === null}>
+        {children}
+      </LiveTvBackgroundContext.Provider>
+    </LiveTvPlaybackContext.Provider>
+  );
 }

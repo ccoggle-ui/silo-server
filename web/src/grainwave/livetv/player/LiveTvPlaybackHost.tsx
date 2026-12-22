@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+/* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { Loader2, Tv } from "lucide-react";
+import { useRootHeightProperty } from "@/hooks/useRootHeightProperty";
+import { cn } from "@/lib/utils";
+import {
+  useLiveTvAccess,
+  useLiveTvChannels,
+  useLiveTvFavorites,
+  useLiveTvNow,
+  useToggleLiveTvFavorite,
+} from "../api/queries";
+import type { ChannelDto } from "../api/types";
+import { LiveTvBackgroundBar } from "./LiveTvBackgroundBar";
+import {
+  isLiveTvSessionActive,
+  isLiveTvWatchPath,
+  useLiveTvBackgroundBarVisible,
+  useLiveTvPlayback,
+} from "./LiveTvPlaybackContext";
+import { LiveTvPlayer } from "./LiveTvPlayer";
+import { useBackgroundIdleRelease, useIsDocumentHidden } from "./useBackgroundIdleRelease";
+import { useLiveStreamEngine, type LiveStreamEngine } from "./useLiveStreamEngine";
+import { useSlotPosition } from "./useSlotPosition";
+
+function compareChannels(a: ChannelDto, b: ChannelDto): number {
+  if (a.number != null && b.number != null && a.number !== b.number) {
+    return a.number - b.number;
+  }
+  if (a.number != null && b.number == null) {
+    return -1;
+  }
+  if (a.number == null && b.number != null) {
+    return 1;
+  }
+  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+}
+
+interface ForegroundControlsProps {
+  engine: LiveStreamEngine;
+  containerRef: RefObject<HTMLDivElement | null>;
+  baseUrl: string;
+  channel: ChannelDto;
+}
+
+function ForegroundControls({ engine, containerRef, baseUrl, channel }: ForegroundControlsProps) {
+  const navigate = useNavigate();
+  const channelsQuery = useLiveTvChannels(baseUrl);
+  const nowQuery = useLiveTvNow(baseUrl);
+  const favoritesQuery = useLiveTvFavorites(baseUrl);
+  const { mutate: toggleFavorite } = useToggleLiveTvFavorite(baseUrl);
+
+  const channels = useMemo(
+    () => [...(channelsQuery.data?.channels ?? [])].sort(compareChannels),
+    [channelsQuery.data],
+  );
+  const groups = useMemo(() => channelsQuery.data?.groups ?? [], [channelsQuery.data]);
+  const nowMap = useMemo(() => nowQuery.data?.channels ?? {}, [nowQuery.data]);
+  const favoriteIds = useMemo(
+    () => new Set<string>(favoritesQuery.data?.channelIds ?? []),
+    [favoritesQuery.data],
+  );
+
+  const handleSelectChannel = useCallback(
+    (channelId: number) => {
+      void navigate(`/tv/watch/${channelId}`, { replace: true });
+    },
+    [navigate],
+  );
+
+  return (
+    <LiveTvPlayer
+      engine={engine}
+      containerRef={containerRef}
+      baseUrl={baseUrl}
+      channel={channels.find((item) => item.id === channel.id) ?? channel}
+      channels={channels}
+      groups={groups}
+      favoriteIds={favoriteIds}
+      nowMap={nowMap}
+      onSelectChannel={handleSelectChannel}
+      onToggleFavorite={toggleFavorite}
+      onBack={() => void navigate("/tv")}
+    />
+  );
+}
+
+type HostMode = "foreground" | "bar" | "hidden";
+
+const ROOT_CLASSES: Record<HostMode, string> = {
+  // Moves with the page while the sidebar collapses: same distance, same clock.
+  foreground: "follows-sidebar-collapse absolute z-10",
+  // Placed like WatchPlaybackBar, which explains the offsets.
+  bar: "follows-sidebar-collapse pointer-events-none fixed start-[calc(var(--app-sidebar-offset,0px)+0.75rem)] end-3 bottom-3 z-40 flex justify-center [--sidebar-follow-shift:98px]",
+  hidden: "pointer-events-none fixed start-0 top-0 size-px overflow-hidden opacity-0",
+};
+
+const CONTAINER_CLASSES: Record<HostMode, string> = {
+  foreground:
+    "relative flex h-full w-full overflow-hidden rounded-xl bg-black text-white select-none",
+  bar: "glass-dark border-border/70 pointer-events-auto grid w-full max-w-4xl grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-2xl border px-3 py-2.5 shadow-[0_24px_80px_-32px_rgba(0,0,0,0.7)] backdrop-blur-xl sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3 sm:px-4 sm:py-3",
+  hidden: "h-full w-full",
+};
+
+const STAGE_CLASSES: Record<HostMode, string> = {
+  foreground: "relative h-full min-w-0 flex-1 overflow-hidden",
+  bar: "relative aspect-video w-20 overflow-hidden rounded-lg bg-black sm:w-28",
+  hidden: "h-full w-full",
+};
+
+/**
+ * Owns the Live TV `<video>` for as long as a session lasts, on every page.
+ *
+ * Moving a playing video to another parent interrupts it, so nothing here moves in the DOM. The
+ * same elements are restyled instead: on the watch page they cover the slot that page provides,
+ * and elsewhere they are the card and small picture of the background bar.
+ */
+export default function LiveTvPlaybackHost() {
+  const {
+    status,
+    baseUrl,
+    channel,
+    hlsUrl,
+    activeVariant,
+    foregroundSlot,
+    stopPlayback,
+    suspendPlayback,
+    reportPlaybackPlaying,
+    reportPlaybackFailure,
+  } = useLiveTvPlayback();
+  const { pathname } = useLocation();
+  const access = useLiveTvAccess();
+  const isBarVisible = useLiveTvBackgroundBarVisible();
+  const slotPosition = useSlotPosition(foregroundSlot);
+  const isDocumentHidden = useIsDocumentHidden();
+  // Shares the VOD bar's property, which every page already clears. Only one of the two can show,
+  // because Live TV and VOD stop each other.
+  const barRef = useRootHeightProperty("--watch-bar-height", { includeBottomInset: true });
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const engine = useLiveStreamEngine({
+    sourceKey: channel?.id ?? null,
+    status,
+    hlsUrl,
+    activeVariant,
+    onPlaying: reportPlaybackPlaying,
+    onFailure: reportPlaybackFailure,
+  });
+  const { videoRef, videoProps, isPaused, isPipActive } = engine;
+
+  // Hidden covers the moment before the watch page has loaded far enough to provide its slot.
+  const mode: HostMode = slotPosition ? "foreground" : isBarVisible ? "bar" : "hidden";
+
+  useBackgroundIdleRelease({
+    enabled: isBarVisible && isLiveTvSessionActive(status),
+    isPaused,
+    isHidden: isDocumentHidden && !isPipActive,
+    onRelease: suspendPlayback,
+  });
+
+  // The access gate replaces the watch page when access is lost. That is not leaving the page, so
+  // playback must not carry on unseen behind the gate's message.
+  const isBlockedOnWatchPage = isLiveTvWatchPath(pathname) && !access.isLoading && !access.allowed;
+  useEffect(() => {
+    if (isBlockedOnWatchPage) {
+      void stopPlayback();
+    }
+  }, [isBlockedOnWatchPage, stopPlayback]);
+
+  // Browser Back leaves the watch page without leaving fullscreen.
+  useEffect(() => {
+    if (
+      mode !== "foreground" &&
+      document.fullscreenElement &&
+      document.fullscreenElement === containerRef.current
+    ) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }, [mode]);
+
+  // A picture-in-picture window without a stream would stay open and black.
+  useEffect(() => {
+    if (
+      status === "suspended" &&
+      document.pictureInPictureElement &&
+      document.pictureInPictureElement === videoRef.current
+    ) {
+      document.exitPictureInPicture().catch(() => {});
+    }
+  }, [status, videoRef]);
+
+  if (!baseUrl || !channel) {
+    return null;
+  }
+
+  const isConnecting = status === "tuning" || status === "retrying";
+  const StageIcon = isConnecting ? Loader2 : Tv;
+
+  return (
+    <div
+      ref={mode === "bar" ? barRef : undefined}
+      role="region"
+      aria-label={mode === "bar" ? "Live TV background playback" : "Live TV player"}
+      inert={mode === "hidden"}
+      className={ROOT_CLASSES[mode]}
+      style={mode === "foreground" ? (slotPosition ?? undefined) : undefined}
+    >
+      <div ref={containerRef} className={CONTAINER_CLASSES[mode]}>
+        <div className={STAGE_CLASSES[mode]}>
+          <video
+            ref={videoRef}
+            className="h-full w-full bg-black object-contain"
+            playsInline
+            {...videoProps}
+          />
+          {mode === "bar" && status !== "playing" && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/55 text-white/80">
+              <StageIcon
+                className={cn("h-5 w-5", isConnecting && "animate-spin")}
+                aria-hidden="true"
+              />
+            </div>
+          )}
+        </div>
+
+        {mode === "foreground" && (
+          <ForegroundControls
+            engine={engine}
+            containerRef={containerRef}
+            baseUrl={baseUrl}
+            channel={channel}
+          />
+        )}
+        {mode === "bar" && <LiveTvBackgroundBar engine={engine} />}
+      </div>
+    </div>
+  );
+}

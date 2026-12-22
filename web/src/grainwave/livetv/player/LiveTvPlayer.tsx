@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import type HlsType from "hls.js";
-import type { ErrorData } from "hls.js";
 import {
   AlertCircle,
   ArrowLeft,
@@ -27,40 +25,22 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type {
-  ChannelDto,
-  ChannelGroupDto,
-  GuideProgrammeDto,
-  NowEntryDto,
-  StreamVariant,
-} from "../api/types";
+import type { ChannelDto, ChannelGroupDto, GuideProgrammeDto, NowEntryDto } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
 import { nextVariant, WEB_VARIANT_LADDER } from "./liveRetryPolicy";
 import { useLiveTvPlayback } from "./LiveTvPlaybackContext";
 import { formatVariantLabel } from "./preferredVariant";
-
-let hlsModulePromise: Promise<typeof HlsType> | null = null;
-
-function loadHlsModule(): Promise<typeof HlsType> {
-  hlsModulePromise ??= import("hls.js").then(
-    (module) => module.default,
-    (error) => {
-      // Clear memoized rejection so a subsequent tune can retry loading hls.js.
-      hlsModulePromise = null;
-      throw error;
-    },
-  );
-  return hlsModulePromise;
-}
+import type { LiveStreamEngine } from "./useLiveStreamEngine";
 
 const HUD_HIDE_DELAY_MS = 4_000;
 const INFO_BANNER_AUTO_HIDE_MS = 5_000;
 const DIGIT_COMMIT_DELAY_MS = 1_500;
 const DIGIT_ERROR_DISPLAY_MS = 1_500;
-const STALL_TIMEOUT_MS = 12_000;
-const MEDIA_RECOVER_COOLDOWN_MS = 15_000;
 
 export interface LiveTvPlayerProps {
+  engine: LiveStreamEngine;
+  /** Holds both the video and these controls, so it is what goes fullscreen. */
+  containerRef: RefObject<HTMLDivElement | null>;
   baseUrl: string;
   channel: ChannelDto;
   channels: ChannelDto[];
@@ -70,103 +50,6 @@ export interface LiveTvPlayerProps {
   onSelectChannel: (channelId: number) => void;
   onToggleFavorite: (channelId: number) => void;
   onBack: () => void;
-}
-
-function decodeBinaryResponse(raw: unknown): string | undefined {
-  if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
-    try {
-      return new TextDecoder().decode(raw);
-    } catch {
-      return undefined;
-    }
-  }
-  return undefined;
-}
-
-function parseJsonReason(raw: unknown): string | undefined {
-  if (!raw) {
-    return undefined;
-  }
-  let parsed: unknown = decodeBinaryResponse(raw) ?? raw;
-  if (typeof parsed === "string") {
-    try {
-      parsed = JSON.parse(parsed);
-    } catch {
-      return undefined;
-    }
-  }
-  if (typeof parsed === "object" && parsed !== null) {
-    const record = parsed as Record<string, unknown>;
-    if (typeof record.reason === "string" && record.reason.trim()) {
-      return record.reason.trim();
-    }
-    if (typeof record.code === "string" && record.code.trim()) {
-      return record.code.trim();
-    }
-  }
-  return undefined;
-}
-
-function parseRetryAfterHeader(headerValue: string | null | undefined): number | undefined {
-  const raw = headerValue?.trim();
-  if (!raw) {
-    return undefined;
-  }
-  const seconds = Number(raw);
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    return undefined;
-  }
-  return Math.round(seconds * 1_000);
-}
-
-function extractHlsErrorMetadata(data: ErrorData): {
-  status?: number;
-  reason?: string;
-  retryAfterMs?: number;
-} {
-  const status = typeof data.response?.code === "number" ? data.response.code : undefined;
-  let reason = parseJsonReason(data.response?.data);
-  let retryAfterMs: number | undefined;
-
-  const details = data.networkDetails as
-    | {
-        responseType?: unknown;
-        response?: unknown;
-        responseText?: unknown;
-        getResponseHeader?: (name: string) => string | null;
-      }
-    | undefined;
-
-  if (details) {
-    try {
-      if (!reason) {
-        const responseType = details.responseType;
-        if (responseType === "" || responseType === "text") {
-          if (typeof details.responseText === "string") {
-            reason = parseJsonReason(details.responseText);
-          }
-        }
-        if (
-          !reason &&
-          (details.response instanceof ArrayBuffer || ArrayBuffer.isView(details.response))
-        ) {
-          reason = parseJsonReason(details.response);
-        }
-      }
-    } catch {
-      // Ignore InvalidStateError or inaccessible XHR response properties.
-    }
-
-    try {
-      if (typeof details.getResponseHeader === "function") {
-        retryAfterMs = parseRetryAfterHeader(details.getResponseHeader("retry-after"));
-      }
-    } catch {
-      retryAfterMs = undefined;
-    }
-  }
-
-  return { status, reason, retryAfterMs };
 }
 
 function formatTimeRange(startIso: string, endIso: string): string {
@@ -207,7 +90,14 @@ function isInteractiveControlTarget(target: EventTarget | null): boolean {
   return target.closest(INTERACTIVE_CONTROL_SELECTOR) !== null;
 }
 
+/**
+ * The watch page's controls: HUD, keyboard shortcuts, digit entry and mini guide. The playback host
+ * draws them over its video and mounts them only in the foreground, so none of them can act on
+ * background playback.
+ */
 export function LiveTvPlayer({
+  engine,
+  containerRef,
   baseUrl,
   channel,
   channels,
@@ -220,45 +110,39 @@ export function LiveTvPlayer({
 }: LiveTvPlayerProps) {
   const {
     status,
-    hlsUrl,
     activeVariant,
     supportsVariants,
     lastChannelId,
     retryInfo,
     error,
     switchVariant,
-    reportPlaybackPlaying,
-    reportPlaybackFailure,
     retryCurrentChannel,
   } = useLiveTvPlayback();
+  const {
+    isPaused,
+    isMuted,
+    volume,
+    isPipActive,
+    pipSupported,
+    changeVolume,
+    togglePlayPause: toggleEnginePlayPause,
+    toggleMute: toggleEngineMute,
+    togglePip: toggleEnginePip,
+  } = engine;
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const stageRef = useRef<HTMLDivElement | null>(null);
   const miniGuideScrollRef = useRef<HTMLDivElement | null>(null);
   const prevMiniGuideOpenRef = useRef(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const hlsRef = useRef<HlsType | null>(null);
-  const usingNativeHlsRef = useRef(false);
-  const lastMediaRecoverAtRef = useRef<number>(0);
-  const stallTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stallStartTimeRef = useRef<number>(0);
   const hudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const infoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const digitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const digitErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const activeVariantRef = useRef<StreamVariant>(activeVariant);
   const statusRef = useRef(status);
 
   useEffect(() => {
-    activeVariantRef.current = activeVariant;
     statusRef.current = status;
-  }, [activeVariant, status]);
+  }, [status]);
 
-  const [isPaused, setIsPaused] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
-  const [volume, setVolume] = useState(1);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isPipActive, setIsPipActive] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [hudIdleHidden, setHudIdleHidden] = useState(false);
   const [infoBannerState, setInfoBannerState] = useState<{ id: number; visible: boolean }>({
     id: channel.id,
@@ -272,8 +156,6 @@ export function LiveTvPlayer({
   const [miniGuideQuery, setMiniGuideQuery] = useState("");
   const [digitBuffer, setDigitBuffer] = useState("");
   const [digitError, setDigitError] = useState<string | null>(null);
-
-  const pipSupported = typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled);
 
   const isFavorite = favoriteIds.has(String(channel.id));
   const nowEntry = nowMap[String(channel.id)];
@@ -305,13 +187,6 @@ export function LiveTvPlayer({
       onSelectChannel(lastChannelId);
     }
   }, [channel.id, lastChannelId, onSelectChannel]);
-
-  const clearStallTimer = useCallback(() => {
-    if (stallTimerRef.current !== null) {
-      clearTimeout(stallTimerRef.current);
-      stallTimerRef.current = null;
-    }
-  }, []);
 
   const forceHudVisible = status !== "playing" || isPaused || isMiniGuideOpen || isQualityMenuOpen;
   const showHud = forceHudVisible || !hudIdleHidden;
@@ -373,299 +248,31 @@ export function LiveTvPlayer({
     };
   }, [channel.id]);
 
-  // Track fullscreen and Picture-in-Picture events.
   useEffect(() => {
-    const onFullscreenChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    };
-    const video = videoRef.current;
-    const onEnterPip = () => setIsPipActive(true);
-    const onLeavePip = () => setIsPipActive(false);
-
+    const onFullscreenChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", onFullscreenChange);
-    video?.addEventListener("enterpictureinpicture", onEnterPip);
-    video?.addEventListener("leavepictureinpicture", onLeavePip);
-
-    return () => {
-      document.removeEventListener("fullscreenchange", onFullscreenChange);
-      video?.removeEventListener("enterpictureinpicture", onEnterPip);
-      video?.removeEventListener("leavepictureinpicture", onLeavePip);
-    };
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange);
   }, []);
 
-  // Attach / detach hls.js lazily when hlsUrl is active.
-  const shouldAttach = Boolean(hlsUrl) && (status === "tuning" || status === "playing");
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !shouldAttach || !hlsUrl) {
-      return;
-    }
-
-    let cancelled = false;
-    lastMediaRecoverAtRef.current = 0;
-    usingNativeHlsRef.current = false;
-
-    const destroyCurrentHls = () => {
-      clearStallTimer();
-      const instance = hlsRef.current;
-      hlsRef.current = null;
-      if (instance) {
-        instance.destroy();
-      }
-      if (usingNativeHlsRef.current) {
-        usingNativeHlsRef.current = false;
-        video.pause();
-        video.removeAttribute("src");
-        video.load();
-      }
-    };
-
-    const startPlayback = async () => {
-      let HlsClass: typeof HlsType;
-      try {
-        HlsClass = await loadHlsModule();
-      } catch {
-        if (!cancelled) {
-          reportPlaybackFailure({ kind: "UNKNOWN", reason: "hls_loader_failed" });
-        }
-        return;
-      }
-
-      if (cancelled) {
-        return;
-      }
-
-      if (HlsClass.isSupported()) {
-        const hls = new HlsClass({
-          enableWorker: true,
-          lowLatencyMode: false,
-          backBufferLength: 30,
-          liveSyncDurationCount: 3,
-          liveMaxLatencyDurationCount: 8,
-        });
-        hlsRef.current = hls;
-
-        hls.on(HlsClass.Events.ERROR, (_event, data) => {
-          if (cancelled || hlsRef.current !== hls) {
-            return;
-          }
-
-          const { status: httpStatus, reason, retryAfterMs } = extractHlsErrorMetadata(data);
-
-          if (httpStatus === 429) {
-            destroyCurrentHls();
-            reportPlaybackFailure({ kind: "STREAM_LIMIT", status: 429, reason });
-            return;
-          }
-          if (httpStatus === 401) {
-            destroyCurrentHls();
-            reportPlaybackFailure({ kind: "UNAUTHORIZED", status: 401, reason });
-            return;
-          }
-          if (httpStatus === 403) {
-            destroyCurrentHls();
-            reportPlaybackFailure({ kind: "FORBIDDEN", status: 403, reason });
-            return;
-          }
-          if (httpStatus !== undefined && httpStatus >= 500) {
-            destroyCurrentHls();
-            reportPlaybackFailure({
-              kind: "UNAVAILABLE",
-              status: httpStatus,
-              reason: reason ?? (httpStatus === 503 ? "backend_unavailable" : undefined),
-              retryAfterMs,
-            });
-            return;
-          }
-
-          if (
-            data.details === "bufferAddCodecError" ||
-            data.details === "bufferIncompatibleCodecsError"
-          ) {
-            destroyCurrentHls();
-            reportPlaybackFailure({
-              kind: "AUDIO_CODEC_UNSUPPORTED",
-              reason: data.details,
-            });
-            return;
-          }
-
-          if (!data.fatal) {
-            return;
-          }
-
-          if (data.type === HlsClass.ErrorTypes.MEDIA_ERROR) {
-            const now = Date.now();
-            if (now - lastMediaRecoverAtRef.current > MEDIA_RECOVER_COOLDOWN_MS) {
-              lastMediaRecoverAtRef.current = now;
-              hls.recoverMediaError();
-              return;
-            }
-            destroyCurrentHls();
-            reportPlaybackFailure({
-              kind: "VIDEO_STALL_OR_DECODE",
-              reason: data.details,
-            });
-            return;
-          }
-
-          if (data.type === HlsClass.ErrorTypes.NETWORK_ERROR) {
-            destroyCurrentHls();
-            reportPlaybackFailure({
-              kind: "IO",
-              reason: data.details,
-            });
-            return;
-          }
-
-          destroyCurrentHls();
-          reportPlaybackFailure({
-            kind: "UNKNOWN",
-            reason: data.details,
-          });
-        });
-
-        hls.on(HlsClass.Events.MANIFEST_PARSED, () => {
-          if (cancelled || hlsRef.current !== hls) {
-            return;
-          }
-          video.play().catch(() => {
-            // Autoplay may be blocked by browser policy until user interaction.
-          });
-        });
-
-        hls.loadSource(hlsUrl);
-        hls.attachMedia(video);
-      } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-        usingNativeHlsRef.current = true;
-        video.src = hlsUrl;
-        video.play().catch(() => {
-          // Autoplay may be blocked by browser policy until user interaction.
-        });
-      } else {
-        reportPlaybackFailure({ kind: "UNKNOWN", reason: "hls_not_supported" });
-      }
-    };
-
-    void startPlayback();
-
-    return () => {
-      cancelled = true;
-      destroyCurrentHls();
-    };
-  }, [clearStallTimer, hlsUrl, reportPlaybackFailure, shouldAttach]);
-
-  // Video element events: playing, pause, waiting stall detection, decode errors.
-  const handlePlaying = useCallback(() => {
-    setIsPaused(false);
-    clearStallTimer();
-    reportPlaybackPlaying();
-  }, [clearStallTimer, reportPlaybackPlaying]);
-
-  const handlePause = useCallback(() => {
-    setIsPaused(true);
-    clearStallTimer();
-  }, [clearStallTimer]);
-
-  const handleTimeUpdate = useCallback(() => {
-    const video = videoRef.current;
-    if (!video) {
-      return;
-    }
-    if (stallTimerRef.current !== null && video.currentTime !== stallStartTimeRef.current) {
-      clearStallTimer();
-    }
-  }, [clearStallTimer]);
-
-  const handleWaiting = useCallback(() => {
-    const video = videoRef.current;
-    if (!video || video.paused || statusRef.current !== "playing") {
-      return;
-    }
-    if (stallTimerRef.current !== null) {
-      return;
-    }
-    stallStartTimeRef.current = video.currentTime;
-    stallTimerRef.current = setTimeout(() => {
-      stallTimerRef.current = null;
-      const currentVideo = videoRef.current;
-      if (
-        !currentVideo ||
-        currentVideo.paused ||
-        statusRef.current !== "playing" ||
-        currentVideo.currentTime !== stallStartTimeRef.current
-      ) {
-        return;
-      }
-      reportPlaybackFailure({ kind: "VIDEO_STALL_OR_DECODE", reason: "stall_timeout" });
-    }, STALL_TIMEOUT_MS);
-  }, [reportPlaybackFailure]);
-
-  const handleVideoError = useCallback(() => {
-    if (statusRef.current !== "tuning" && statusRef.current !== "playing") {
-      return;
-    }
-    const video = videoRef.current;
-    const code = video?.error?.code;
-    if (code === MediaError.MEDIA_ERR_DECODE) {
-      if (activeVariantRef.current === "source") {
-        reportPlaybackFailure({
-          kind: "AUDIO_CODEC_UNSUPPORTED",
-          reason: "MEDIA_ERR_DECODE",
-        });
-      } else {
-        reportPlaybackFailure({
-          kind: "VIDEO_STALL_OR_DECODE",
-          reason: "MEDIA_ERR_DECODE",
-        });
-      }
-      return;
-    }
-    if (usingNativeHlsRef.current) {
-      reportPlaybackFailure({ kind: "IO", reason: "native_video_error" });
-    }
-  }, [reportPlaybackFailure]);
-
   const togglePlayPause = useCallback(() => {
-    const video = videoRef.current;
-    if (!video) {
-      return;
-    }
-    if (video.paused) {
-      video.play().catch(() => {});
-    } else {
-      video.pause();
-    }
+    toggleEnginePlayPause();
     scheduleHudHide();
-  }, [scheduleHudHide]);
+  }, [scheduleHudHide, toggleEnginePlayPause]);
 
   const toggleMute = useCallback(() => {
-    const video = videoRef.current;
-    if (!video) {
-      return;
-    }
-    const nextMuted = !video.muted;
-    video.muted = nextMuted;
-    setIsMuted(nextMuted);
+    toggleEngineMute();
     scheduleHudHide();
-  }, [scheduleHudHide]);
+  }, [scheduleHudHide, toggleEngineMute]);
 
-  const handleVolumeChange = useCallback(
-    (nextVolume: number) => {
-      const video = videoRef.current;
-      if (!video) {
-        return;
-      }
-      const clamped = Math.max(0, Math.min(1, nextVolume));
-      video.volume = clamped;
-      video.muted = clamped === 0;
-      setVolume(clamped);
-      setIsMuted(clamped === 0);
-      scheduleHudHide();
-    },
-    [scheduleHudHide],
-  );
+  const handleVolumeChange = (nextVolume: number) => {
+    changeVolume(nextVolume);
+    scheduleHudHide();
+  };
+
+  const togglePip = useCallback(async () => {
+    await toggleEnginePip();
+    scheduleHudHide();
+  }, [scheduleHudHide, toggleEnginePip]);
 
   const toggleFullscreen = useCallback(async () => {
     const container = containerRef.current;
@@ -682,24 +289,7 @@ export function LiveTvPlayer({
       // Ignore fullscreen rejection.
     }
     scheduleHudHide();
-  }, [scheduleHudHide]);
-
-  const togglePip = useCallback(async () => {
-    const video = videoRef.current;
-    if (!video || !pipSupported) {
-      return;
-    }
-    try {
-      if (document.pictureInPictureElement) {
-        await document.exitPictureInPicture();
-      } else {
-        await video.requestPictureInPicture();
-      }
-    } catch {
-      // Ignore PiP rejection.
-    }
-    scheduleHudHide();
-  }, [pipSupported, scheduleHudHide]);
+  }, [containerRef, scheduleHudHide]);
 
   const toggleInfoBanner = useCallback(() => {
     if (infoTimerRef.current !== null) {
@@ -747,7 +337,6 @@ export function LiveTvPlayer({
   // Clean up digit and HUD timers on unmount.
   useEffect(() => {
     return () => {
-      clearStallTimer();
       if (hudTimerRef.current !== null) {
         clearTimeout(hudTimerRef.current);
       }
@@ -761,7 +350,7 @@ export function LiveTvPlayer({
         clearTimeout(digitErrorTimerRef.current);
       }
     };
-  }, [clearStallTimer]);
+  }, []);
 
   // Keyboard shortcuts.
   useEffect(() => {
@@ -1010,43 +599,27 @@ export function LiveTvPlayer({
   const hasVisibleInfoBanner = showInfoBanner && Boolean(currentProgramme || nextProgramme);
 
   return (
-    <div
-      ref={containerRef}
-      className={cn(
-        "relative flex h-full w-full overflow-hidden rounded-2xl bg-black text-white select-none",
-        !showHud && status === "playing" && "cursor-none",
-      )}
-      onMouseMove={scheduleHudHide}
-      onClick={(event) => {
-        if (
-          event.target === videoRef.current ||
-          event.target === stageRef.current ||
-          event.target === containerRef.current
-        ) {
-          setIsQualityMenuOpen(false);
-          scheduleHudHide();
-        }
-      }}
-      onDoubleClick={(event) => {
-        if (event.target === videoRef.current) {
-          void toggleFullscreen();
-        }
-      }}
-    >
-      {/* Left/Main video + HUD stage */}
-      <div ref={stageRef} className="relative h-full min-w-0 flex-1 overflow-hidden">
-        <video
-          ref={videoRef}
-          className="h-full w-full bg-black object-contain"
-          playsInline
-          autoPlay
-          onPlaying={handlePlaying}
-          onPause={handlePause}
-          onTimeUpdate={handleTimeUpdate}
-          onWaiting={handleWaiting}
-          onError={handleVideoError}
-        />
-
+    <>
+      {/* Covers the video, up to the mini guide when that is docked beside it. */}
+      <div
+        className={cn(
+          "absolute inset-y-0 start-0 end-0 overflow-hidden",
+          isMiniGuideOpen && "md:end-80 xl:end-96",
+          !showHud && status === "playing" && "cursor-none",
+        )}
+        onMouseMove={scheduleHudHide}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            setIsQualityMenuOpen(false);
+            scheduleHudHide();
+          }
+        }}
+        onDoubleClick={(event) => {
+          if (event.target === event.currentTarget) {
+            void toggleFullscreen();
+          }
+        }}
+      >
         {/* Digit entry HUD */}
         {(digitBuffer || digitError) && (
           <div
@@ -1568,6 +1141,6 @@ export function LiveTvPlayer({
           </div>
         </aside>
       )}
-    </div>
+    </>
   );
 }

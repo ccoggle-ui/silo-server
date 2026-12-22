@@ -1,31 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useNavigate, useParams } from "react-router";
 import { AlertCircle, ArrowLeft, Loader2 } from "lucide-react";
-import {
-  useLiveTvAccess,
-  useLiveTvChannels,
-  useLiveTvFavorites,
-  useLiveTvNow,
-  useToggleLiveTvFavorite,
-} from "../api/queries";
-import type { ChannelDto } from "../api/types";
+import { useLiveTvAccess, useLiveTvChannels } from "../api/queries";
 import { useLiveTvPlayback } from "../player/LiveTvPlaybackContext";
-import { LiveTvPlayer } from "../player/LiveTvPlayer";
-
-function compareChannels(a: ChannelDto, b: ChannelDto): number {
-  if (a.number != null && b.number != null && a.number !== b.number) {
-    return a.number - b.number;
-  }
-  if (a.number != null && b.number == null) {
-    return -1;
-  }
-  if (a.number == null && b.number != null) {
-    return 1;
-  }
-  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
-}
 
 export function LiveTvWatchPage() {
   const { channelId: rawChannelId } = useParams();
@@ -34,30 +13,24 @@ export function LiveTvWatchPage() {
   const baseUrl = access.allowed ? access.baseUrl : null;
 
   const channelsQuery = useLiveTvChannels(baseUrl, Boolean(baseUrl));
-  const nowQuery = useLiveTvNow(baseUrl, undefined, Boolean(baseUrl));
-  const favoritesQuery = useLiveTvFavorites(baseUrl, Boolean(baseUrl));
-  const toggleFavoriteMutation = useToggleLiveTvFavorite(baseUrl);
-  const { tuneChannel, stopPlayback } = useLiveTvPlayback();
+  const {
+    channel: sessionChannel,
+    ensureChannelTuned,
+    stopPlayback,
+    leaveWatchPage,
+    setForegroundSlot,
+  } = useLiveTvPlayback();
 
-  const parsedChannelId = rawChannelId ? Number(rawChannelId) : NaN;
-  const channels = useMemo(
-    () => [...(channelsQuery.data?.channels ?? [])].sort(compareChannels),
-    [channelsQuery.data],
-  );
-  const groups = useMemo(() => channelsQuery.data?.groups ?? [], [channelsQuery.data]);
-  const nowMap = useMemo(() => nowQuery.data?.channels ?? {}, [nowQuery.data]);
-  const favoriteIds = useMemo(
-    () => new Set<string>(favoritesQuery.data?.channelIds ?? []),
-    [favoritesQuery.data],
-  );
-
-  const channel = useMemo(
-    () =>
-      Number.isFinite(parsedChannelId)
-        ? (channels.find((item) => item.id === parsedChannelId) ?? null)
-        : null,
-    [channels, parsedChannelId],
-  );
+  const channelId = Number(rawChannelId);
+  const lineup = channelsQuery.data?.channels;
+  // A channel already playing in the background does not wait for the lineup, or depend on it
+  // loading, to come back to the foreground.
+  const channel =
+    (lineup
+      ? lineup.find((item) => item.id === channelId)
+      : sessionChannel?.id === channelId
+        ? sessionChannel
+        : null) ?? null;
 
   const channelRef = useRef(channel);
   const resolvedChannelId = channel?.id ?? null;
@@ -68,6 +41,9 @@ export function LiveTvWatchPage() {
 
   // Tune whenever the gateway or resolved channel changes.
   useEffect(() => {
+    if (access.isLoading) {
+      return;
+    }
     const activeChannel = channelRef.current;
     if (!baseUrl || (!channelsQuery.isLoading && resolvedChannelId === null)) {
       void stopPlayback();
@@ -76,35 +52,24 @@ export function LiveTvWatchPage() {
     if (resolvedChannelId === null || !activeChannel) {
       return;
     }
-    void tuneChannel(baseUrl, activeChannel);
-  }, [baseUrl, channelsQuery.isLoading, resolvedChannelId, stopPlayback, tuneChannel]);
+    void ensureChannelTuned(baseUrl, activeChannel);
+  }, [
+    access.isLoading,
+    baseUrl,
+    channelsQuery.isLoading,
+    ensureChannelTuned,
+    resolvedChannelId,
+    stopPlayback,
+  ]);
 
-  // Release the active Live TV stream slot when leaving the watch page.
-  useEffect(() => {
-    return () => {
-      void stopPlayback();
-    };
-  }, [stopPlayback]);
-
-  const handleSelectChannel = useCallback(
-    (nextChannelId: number) => {
-      navigate(`/tv/watch/${nextChannelId}`, { replace: true });
-    },
-    [navigate],
-  );
-
-  const handleToggleFavorite = useCallback(
-    (id: number) => {
-      toggleFavoriteMutation.mutate(id);
-    },
-    [toggleFavoriteMutation],
-  );
+  // Before paint, so a failed channel never shows in the background bar.
+  useLayoutEffect(() => leaveWatchPage, [leaveWatchPage]);
 
   const handleBack = useCallback(() => {
     navigate("/tv");
   }, [navigate]);
 
-  if (access.isLoading || (baseUrl && channelsQuery.isLoading)) {
+  if (access.isLoading || (baseUrl && channelsQuery.isLoading && !channel)) {
     return (
       <div className="flex h-[calc(100dvh-2rem)] min-h-[420px] w-full flex-col items-center justify-center gap-3 rounded-xl bg-black text-white">
         <Loader2 className="h-8 w-8 animate-spin text-white/80" />
@@ -139,7 +104,7 @@ export function LiveTvWatchPage() {
     );
   }
 
-  if (channelsQuery.isError) {
+  if (channelsQuery.isError && !channel) {
     return (
       <div className="flex h-[calc(100dvh-2rem)] min-h-[420px] w-full flex-col items-center justify-center gap-4 rounded-xl bg-zinc-950 p-6 text-center text-white">
         <AlertCircle className="h-10 w-10 text-red-400" />
@@ -183,20 +148,12 @@ export function LiveTvWatchPage() {
     );
   }
 
+  // LiveTvPlaybackHost covers this box with the player.
   return (
-    <div className="h-[calc(100dvh-2rem)] min-h-[420px] w-full overflow-hidden rounded-xl bg-black">
-      <LiveTvPlayer
-        baseUrl={baseUrl}
-        channel={channel}
-        channels={channels}
-        groups={groups}
-        favoriteIds={favoriteIds}
-        nowMap={nowMap}
-        onSelectChannel={handleSelectChannel}
-        onToggleFavorite={handleToggleFavorite}
-        onBack={handleBack}
-      />
-    </div>
+    <div
+      ref={setForegroundSlot}
+      className="h-[calc(100dvh-2rem)] min-h-[420px] w-full rounded-xl bg-black"
+    />
   );
 }
 

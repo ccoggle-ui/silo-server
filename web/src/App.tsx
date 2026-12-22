@@ -59,6 +59,7 @@ import {
 } from "@/playback/WatchPlaybackChrome";
 import { AudiobookPlaybackProvider } from "@/pages/audiobooks/player/audiobookPlaybackContext";
 import { LiveTvPlaybackProvider } from "@/grainwave/livetv/player/LiveTvPlaybackContext";
+import { LiveTvPlaybackHostLoader } from "@/grainwave/livetv/player/LiveTvPlaybackHostLoader";
 import {
   buildLegacyBrowseCatalogHref,
   buildPersonalCatalogHref,
@@ -1067,6 +1068,7 @@ function AppShell() {
                           </Suspense>
                           <WatchPlaybackHost />
                           <WatchPlaybackBar />
+                          <LiveTvPlaybackHostLoader />
                           <Suspense fallback={null}>
                             <LiveTvReminderToastHost />
                           </Suspense>

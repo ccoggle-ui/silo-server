@@ -295,6 +295,55 @@ describe("LiveTvPlaybackContext", () => {
     expect(result.current.hlsUrl).toBeNull();
   });
 
+  it("deletes a stream issued after the session was suspended, before resuming", async () => {
+    const issueDeferred = deferred<StreamIssuanceResponse>();
+    const events: string[] = [];
+    mockIssueHlsStream.mockImplementationOnce(() => issueDeferred.promise);
+    mockIssueHlsStream.mockImplementationOnce(async () => {
+      events.push("post");
+      return {
+        url: `${BASE_URL}/hls/resumed/master.m3u8`,
+        expiresAt: futureIso(8),
+        variant: "p720_60",
+      };
+    });
+    mockDeleteHlsSession.mockImplementation(async (url) => {
+      events.push(`delete:${url}`);
+      return true;
+    });
+
+    const { result } = renderHook(() => useLiveTvPlayback(), {
+      wrapper: createWrapper(queryClient),
+    });
+    act(() => {
+      void result.current.tuneChannel(BASE_URL, CHANNEL_1, { variantOverride: "p720_60" });
+    });
+    await waitFor(() => expect(mockIssueHlsStream).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      await result.current.suspendPlayback();
+    });
+    expect(result.current.status).toBe("suspended");
+    expect(result.current.channel?.id).toBe(1);
+
+    let resumePromise!: Promise<void>;
+    act(() => {
+      resumePromise = result.current.ensureChannelTuned(BASE_URL, CHANNEL_1);
+    });
+    await act(async () => {
+      issueDeferred.resolve({
+        url: `${BASE_URL}/hls/orphan/master.m3u8`,
+        expiresAt: futureIso(8),
+        variant: "p720_60",
+      });
+      await resumePromise;
+    });
+
+    expect(events).toEqual([`delete:${BASE_URL}/hls/orphan/master.m3u8`, "post"]);
+    expect(mockIssueHlsStream).toHaveBeenLastCalledWith(BASE_URL, 1, "p720_60");
+    expect(result.current.hlsUrl).toBe(`${BASE_URL}/hls/resumed/master.m3u8`);
+  });
+
   it("arbitrates mutually exclusively with VOD and audiobook playback", async () => {
     mockWatchRequest = { contentId: "existing-movie" };
     mockAudiobookRequest = { audiobookId: "existing-book" };
