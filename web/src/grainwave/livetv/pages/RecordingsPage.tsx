@@ -41,6 +41,7 @@ import {
 import type { ChannelDto, RecordingDto } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
 import { describeRecordingError } from "../player/recordingPlayback";
+import { useReturnFocus } from "../components/useReturnFocus";
 
 const RECORDING_LIMIT = 50;
 const RECORDING_WARNING_COUNT = 45;
@@ -617,6 +618,7 @@ function ScheduleRecordingForm({ baseUrl, onClose }: ScheduleRecordingFormProps)
 }
 
 export function RecordingsPage() {
+  const returnFocus = useReturnFocus();
   const { baseUrl } = useLiveTvAccess();
   const recordingsQuery = useLiveTvRecordings(baseUrl);
   const channelsQuery = useLiveTvChannels(baseUrl);
@@ -785,7 +787,7 @@ export function RecordingsPage() {
       )}
 
       <Dialog open={isScheduling} onOpenChange={setIsScheduling}>
-        <DialogContent>
+        <DialogContent {...returnFocus}>
           <DialogHeader>
             <DialogTitle>Schedule Recording</DialogTitle>
             <DialogDescription>

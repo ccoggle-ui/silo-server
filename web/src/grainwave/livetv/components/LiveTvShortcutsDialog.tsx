@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
+import { useReturnFocus } from "./useReturnFocus";
 
 interface Shortcut {
   /** Alternatives, any of which works. */
@@ -64,9 +65,10 @@ export interface LiveTvShortcutsDialogProps {
 }
 
 export function LiveTvShortcutsDialog({ open, onOpenChange }: LiveTvShortcutsDialogProps) {
+  const returnFocus = useReturnFocus();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent {...returnFocus}>
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>

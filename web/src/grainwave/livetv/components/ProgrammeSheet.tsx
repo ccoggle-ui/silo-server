@@ -21,6 +21,7 @@ import {
 import type { ChannelDto, GuideProgrammeDto, RecordingDto, UserReminderDto } from "../api/types";
 import { describeRecordingError } from "../player/recordingPlayback";
 import { ChannelLogo } from "./ChannelLogo";
+import { useReturnFocus } from "./useReturnFocus";
 
 export interface ProgrammeSheetProps {
   open: boolean;
@@ -127,6 +128,7 @@ export function ProgrammeSheet({
   reminders,
   onWatchChannel,
 }: ProgrammeSheetProps) {
+  const returnFocus = useReturnFocus();
   const scheduleRecording = useScheduleLiveTvRecording(baseUrl);
   const toggleReminder = useToggleLiveTvReminder(baseUrl);
   const recordingsQuery = useLiveTvRecordings(baseUrl, open);
@@ -246,7 +248,7 @@ export function ProgrammeSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-md">
+      <SheetContent {...returnFocus} side="right" className="w-full gap-0 p-0 sm:max-w-md">
         {channel && programme ? (
           <div className="flex h-full min-h-0 flex-col">
             <SheetHeader className="border-border/70 border-b px-5 pt-5 pb-4">

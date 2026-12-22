@@ -46,6 +46,7 @@ import {
   useTeamFollows,
   type SportsTeam,
 } from "./SportsTeamBadge";
+import { useReturnFocus } from "./useReturnFocus";
 
 const ASSUMED_GAME_LENGTH_MS = 4 * 60 * 60_000;
 
@@ -465,14 +466,17 @@ export function SportsGameDetailSheet({
   hideScores,
   section = "overview",
 }: SportsGameDetailSheetProps) {
+  const returnFocus = useReturnFocus();
   const channelsHeadingRef = useRef<HTMLHeadingElement>(null);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
+        {...returnFocus}
         side="right"
         className="w-full gap-0 p-0 sm:max-w-lg"
         onOpenAutoFocus={(event) => {
+          returnFocus.onOpenAutoFocus();
           if (section === "channels" && channelsHeadingRef.current) {
             event.preventDefault();
             channelsHeadingRef.current.focus({ preventScroll: true });

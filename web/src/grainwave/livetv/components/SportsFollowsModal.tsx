@@ -33,6 +33,7 @@ import {
   useTeamFollows,
   type DirectoryTeam,
 } from "./SportsTeamBadge";
+import { useReturnFocus } from "./useReturnFocus";
 
 const ALL_LEAGUES = "all";
 /** College leagues alone can add hundreds of teams; search narrows the rest. */
@@ -64,9 +65,13 @@ export function SportsFollowsModal({
   tz,
   todayIso,
 }: SportsFollowsModalProps) {
+  const returnFocus = useReturnFocus();
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-4rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+      <DialogContent
+        {...returnFocus}
+        className="flex max-h-[calc(100dvh-4rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
+      >
         <DialogHeader className="border-border/70 border-b px-5 py-4 text-start max-sm:*:data-[slot=dialog-title]:ps-0">
           <DialogTitle>My teams</DialogTitle>
           <DialogDescription>

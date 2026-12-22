@@ -722,6 +722,12 @@ export function TvGuidePage() {
     }
   };
 
+  const focusedChannel = clampedFocus ? filteredChannels[clampedFocus.rowIndex] : undefined;
+  const focusedProgramme =
+    focusedChannel && clampedFocus
+      ? programmesByChannel.get(String(focusedChannel.id))?.[clampedFocus.programmeIndex]
+      : undefined;
+
   const timeTicks = useMemo(() => {
     const ticks: { offsetPx: number; label: string; isHour: boolean }[] = [];
     for (let i = 0; i < WINDOW_HOURS * 2; i += 1) {
@@ -1016,7 +1022,9 @@ export function TvGuidePage() {
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute top-0 bottom-0 z-0 w-0.5 bg-red-500/45"
-                  style={{ insetInlineStart: `calc(var(--guide-channel-col) + ${nowOffsetPx}px)` }}
+                  style={{
+                    insetInlineStart: `calc(var(--guide-channel-col) + ${nowOffsetPx}px)`,
+                  }}
                 />
               ) : null}
 
@@ -1157,6 +1165,7 @@ export function TvGuidePage() {
                               key={`${programme.id}-${programme.start}`}
                               type="button"
                               data-guide-programme-cell="true"
+                              tabIndex={-1}
                               onClick={() => {
                                 setFocusCoord({
                                   rowIndex: virtualRow.index,
@@ -1244,6 +1253,18 @@ export function TvGuidePage() {
           </div>
         </div>
       )}
+
+      <p className="sr-only" aria-live="polite">
+        {focusedChannel
+          ? [
+              focusedChannel.name,
+              focusedProgramme?.title ?? "No schedule data",
+              focusedProgramme ? TIME_FORMATTER.format(new Date(focusedProgramme.start)) : null,
+            ]
+              .filter(Boolean)
+              .join(", ")
+          : null}
+      </p>
 
       <ProgrammeSheet
         open={sheetSelection !== null}

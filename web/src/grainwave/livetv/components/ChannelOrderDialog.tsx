@@ -58,6 +58,7 @@ import {
 } from "../prefs/channelOrder";
 import { type ChannelListConflict, useChannelListDraft } from "../prefs/useChannelListDraft";
 import { type ReorderItem, ReorderList } from "./ReorderList";
+import { useReturnFocus } from "./useReturnFocus";
 
 type EditorTab = "favorites" | "channels";
 
@@ -108,6 +109,7 @@ export function ChannelOrderDialog({
   hiddenGroupIds,
   initialFilter,
 }: ChannelOrderDialogProps) {
+  const returnFocus = useReturnFocus();
   const queryClient = useQueryClient();
   const favoritesQuery = useLiveTvFavorites(baseUrl);
   const orderQuery = useLiveTvChannelOrder(baseUrl);
@@ -370,6 +372,7 @@ export function ChannelOrderDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && requestClose()}>
       <DialogContent
+        {...returnFocus}
         className="flex h-[min(48rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col gap-3 p-4 sm:max-w-2xl sm:p-6"
         onEscapeKeyDown={(event) => {
           // Escape cancels a drag before it closes the dialog.
