@@ -38,6 +38,7 @@ import type { SettingKey } from "@/lib/settingsContract";
 import { cn } from "@/lib/utils";
 import { storage } from "@/utils/storage";
 import { useT } from "@/i18n";
+import { brandTourStep } from "@/grainwave/brandTourStep";
 
 /**
  * Renders the server-driven first-run tour as a modal overlay. The step
@@ -70,7 +71,10 @@ interface TourHostProps {
 }
 
 export function TourHost({ flow, onDone }: TourHostProps) {
-  const steps = useMemo(() => flow.steps.filter((s) => KNOWN_KINDS.has(s.kind)), [flow.steps]);
+  const steps = useMemo(
+    () => flow.steps.filter((s) => KNOWN_KINDS.has(s.kind)).map(brandTourStep),
+    [flow.steps],
+  );
   const [index, setIndex] = useState(0);
   const progress = useOnboardingProgress();
   const navigate = useNavigate();
