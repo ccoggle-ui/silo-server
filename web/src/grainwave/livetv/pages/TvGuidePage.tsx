@@ -34,6 +34,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
   useLiveTvAccess,
+  useLiveTvChannelOrder,
   useLiveTvChannels,
   useLiveTvFavorites,
   useLiveTvGuideChunks,
@@ -43,6 +44,14 @@ import {
 import type { ChannelDto, GuideChunkParams, GuideProgrammeDto, GuideResponse } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
 import { ProgrammeSheet } from "../components/ProgrammeSheet";
+import {
+  type GroupFilter,
+  normalizeChannelIds,
+  orderGroups,
+  resolveGroupFilter,
+  selectChannels,
+} from "../prefs/channelOrder";
+import { type GuideDensity, useGuidePreferences } from "../prefs/guidePreferences";
 
 const GUIDE_CHUNK_SIZE = 400;
 const WINDOW_HOURS = 12;
@@ -50,7 +59,8 @@ const WINDOW_DURATION_MS = WINDOW_HOURS * 60 * 60 * 1_000;
 const HOUR_WIDTH_PX = 220;
 const HALF_HOUR_WIDTH_PX = HOUR_WIDTH_PX / 2;
 const TIMELINE_WIDTH_PX = WINDOW_HOURS * HOUR_WIDTH_PX;
-const ROW_HEIGHT_PX = 68;
+const ROW_HEIGHT_PX: Record<GuideDensity, number> = { comfortable: 68, compact: 48 };
+const NEUTRAL_CARD_STYLE = "border-s-border/90 bg-muted/55 hover:bg-accent/70";
 const MAX_DAY_OFFSET = 6;
 
 const TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
@@ -225,19 +235,6 @@ function findProgrammeIndexForTime(programmes: GuideProgrammeDto[], targetTimeMs
   return bestIndex;
 }
 
-function compareChannels(a: ChannelDto, b: ChannelDto): number {
-  if (a.number != null && b.number != null && a.number !== b.number) {
-    return a.number - b.number;
-  }
-  if (a.number != null && b.number == null) {
-    return -1;
-  }
-  if (a.number == null && b.number != null) {
-    return 1;
-  }
-  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
-}
-
 function matchGenreStyle(text: string, includeGeneralEntertainment: boolean): string | null {
   if (!text) {
     return null;
@@ -302,7 +299,7 @@ function getGenreCardStyle(
     return fallbackMatch;
   }
 
-  return "border-s-border/90 bg-muted/55 hover:bg-accent/70";
+  return NEUTRAL_CARD_STYLE;
 }
 
 function getLocalMidnightMs(referenceMs: number, dayOffset = 0): number {
@@ -382,10 +379,17 @@ export function TvGuidePage() {
 
   const channelsQuery = useLiveTvChannels(baseUrl);
   const favoritesQuery = useLiveTvFavorites(baseUrl);
+  const orderQuery = useLiveTvChannelOrder(baseUrl);
   const remindersQuery = useLiveTvReminders(baseUrl);
   const toggleFavorite = useToggleLiveTvFavorite(baseUrl);
 
-  const [groupValue, setGroupValue] = useState<string>("all");
+  const { preferences } = useGuidePreferences();
+  const { hiddenGroupIds, groupOrder, density, genreColors, defaultGroup } = preferences;
+  const isCompact = density === "compact";
+  const rowHeightPx = ROW_HEIGHT_PX[density];
+
+  // Null until the user picks a group, so the default group applies.
+  const [chosenGroup, setChosenGroup] = useState<GroupFilter | null>(null);
   const [dayOffset, setDayOffset] = useState<number>(0);
   const [halfDay, setHalfDay] = useState<HalfDay>(() => getHalfDayForTimestamp(Date.now()));
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -417,34 +421,42 @@ export function TvGuidePage() {
     [channelsQuery.data?.channels],
   );
 
-  const visibleGroups = useMemo(() => {
-    const counts = new Map<number, number>();
-    for (const channel of allChannels) {
-      counts.set(channel.groupId, (counts.get(channel.groupId) ?? 0) + 1);
-    }
-    const groups = channelsQuery.data?.groups ?? [];
-    return [...groups]
-      .filter((group) => (counts.get(group.id) ?? 0) > 0)
-      .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
-  }, [allChannels, channelsQuery.data?.groups]);
+  const visibleGroups = useMemo(
+    () =>
+      orderGroups(channelsQuery.data?.groups ?? [], allChannels, groupOrder).filter(
+        (group) => !hiddenGroupIds.includes(group.id),
+      ),
+    [allChannels, channelsQuery.data?.groups, groupOrder, hiddenGroupIds],
+  );
+  const activeGroup = resolveGroupFilter(chosenGroup ?? defaultGroup, visibleGroups);
+  // Waiting for the list that decides this view avoids loading guide data twice.
+  const isListLoading =
+    activeGroup === "favorites"
+      ? favoritesQuery.isLoading
+      : typeof activeGroup === "number" && orderQuery.isLoading;
 
   const favoriteIds = useMemo(
-    () => new Set(favoritesQuery.data?.channelIds ?? []),
+    () => new Set(normalizeChannelIds(favoritesQuery.data?.channelIds ?? [])),
     [favoritesQuery.data?.channelIds],
   );
 
-  const filteredChannels = useMemo(() => {
-    const matching = allChannels.filter((channel) => {
-      if (groupValue === "all") {
-        return true;
-      }
-      if (groupValue === "favorites") {
-        return favoriteIds.has(String(channel.id));
-      }
-      return String(channel.groupId) === groupValue;
-    });
-    return matching.sort(compareChannels);
-  }, [allChannels, groupValue, favoriteIds]);
+  const filteredChannels = useMemo(
+    () =>
+      selectChannels({
+        channels: allChannels,
+        filter: activeGroup,
+        favoriteIds: favoritesQuery.data?.channelIds ?? [],
+        orderIds: orderQuery.data?.channelIds ?? [],
+        hiddenGroupIds,
+      }),
+    [
+      allChannels,
+      activeGroup,
+      favoritesQuery.data?.channelIds,
+      orderQuery.data?.channelIds,
+      hiddenGroupIds,
+    ],
+  );
 
   const chunks = useMemo<GuideChunkParams[]>(() => {
     if (filteredChannels.length === 0) {
@@ -461,7 +473,11 @@ export function TvGuidePage() {
     return list;
   }, [filteredChannels, windowStartIso, windowEndIso]);
 
-  const guideQueries = useLiveTvGuideChunks(baseUrl, chunks, Boolean(baseUrl) && chunks.length > 0);
+  const guideQueries = useLiveTvGuideChunks(
+    baseUrl,
+    chunks,
+    Boolean(baseUrl) && chunks.length > 0 && !isListLoading,
+  );
 
   const programmesByChannel = useMemo(
     () =>
@@ -495,9 +511,14 @@ export function TvGuidePage() {
   const rowVirtualizer = useVirtualizer({
     count: filteredChannels.length,
     getScrollElement: () => scrollContainerRef.current,
-    estimateSize: () => ROW_HEIGHT_PX,
+    estimateSize: () => rowHeightPx,
     overscan: 8,
   });
+
+  // The virtualizer keeps the old row sizes until told to measure again.
+  useEffect(() => {
+    rowVirtualizer.measure();
+  }, [rowVirtualizer, rowHeightPx]);
 
   const scrollTimelineToTime = useCallback(
     (targetMs: number, startMs: number, behavior: ScrollBehavior = "smooth") => {
@@ -762,7 +783,12 @@ export function TvGuidePage() {
       {/* Controls toolbar */}
       <div className="border-border/80 bg-card/60 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border p-2.5 sm:p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Select value={groupValue} onValueChange={setGroupValue}>
+          <Select
+            value={String(activeGroup)}
+            onValueChange={(value) =>
+              setChosenGroup(value === "all" || value === "favorites" ? value : Number(value))
+            }
+          >
             <SelectTrigger size="sm" aria-label="Channel group" className="min-w-[148px]">
               <SelectValue placeholder="All Channels" />
             </SelectTrigger>
@@ -859,13 +885,13 @@ export function TvGuidePage() {
           ) : null}
 
           <span className="text-muted-foreground hidden text-xs md:inline">
-            Arrows to navigate · Enter for details · N for now
+            Arrows to navigate · Enter for details · N for now · ? for all shortcuts
           </span>
         </div>
       </div>
 
       {/* Main grid states */}
-      {channelsQuery.isLoading ? (
+      {channelsQuery.isLoading || isListLoading ? (
         <div className="border-border/80 bg-card/50 space-y-2 rounded-2xl border p-4">
           <Skeleton className="h-9 w-full rounded-lg" />
           {Array.from({ length: 7 }).map((_, index) => (
@@ -892,16 +918,22 @@ export function TvGuidePage() {
           </div>
           <div className="space-y-1">
             <h2 className="text-foreground text-base font-semibold">
-              {groupValue === "favorites" ? "No favorite channels yet" : "No channels available"}
+              {activeGroup === "favorites"
+                ? "No favorite channels yet"
+                : allChannels.length > 0
+                  ? "All channel groups are hidden"
+                  : "No channels available"}
             </h2>
             <p className="text-muted-foreground text-sm">
-              {groupValue === "favorites"
+              {activeGroup === "favorites"
                 ? "Star channels from the guide or Channels tab to view them here."
-                : "Select a different channel group to inspect its schedule."}
+                : allChannels.length > 0
+                  ? "Show groups again in Live TV Settings."
+                  : "The gateway has no channels for your account yet."}
             </p>
           </div>
-          {groupValue !== "all" ? (
-            <Button type="button" variant="outline" onClick={() => setGroupValue("all")}>
+          {activeGroup !== "all" ? (
+            <Button type="button" variant="outline" onClick={() => setChosenGroup("all")}>
               Show All Channels
             </Button>
           ) : null}
@@ -1002,7 +1034,7 @@ export function TvGuidePage() {
                     key={channel.id}
                     className="absolute start-0 top-0 z-1 flex w-full"
                     style={{
-                      height: `${ROW_HEIGHT_PX}px`,
+                      height: `${rowHeightPx}px`,
                       transform: `translateY(${virtualRow.start}px)`,
                     }}
                   >
@@ -1035,9 +1067,17 @@ export function TvGuidePage() {
                         onClick={() => handleWatchChannel(channel.id)}
                         title={channel.name}
                         aria-label={`Watch ${channel.number != null ? `Channel ${channel.number} ` : ""}${channel.name}`}
-                        className="hover:bg-accent/70 focus-visible:ring-ring/50 flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg p-1 text-center transition-colors focus-visible:ring-[2px] focus-visible:outline-none sm:flex-row sm:justify-start sm:gap-2 sm:text-start"
+                        className={cn(
+                          "hover:bg-accent/70 focus-visible:ring-ring/50 flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg p-1 text-center transition-colors focus-visible:ring-[2px] focus-visible:outline-none sm:flex-row sm:justify-start sm:gap-2 sm:text-start",
+                          isCompact && "gap-0 p-0.5",
+                        )}
                       >
-                        <ChannelLogo baseUrl={baseUrl} channel={channel} size="sm" />
+                        <ChannelLogo
+                          baseUrl={baseUrl}
+                          channel={channel}
+                          size="sm"
+                          className={cn(isCompact && "h-6 w-8 sm:h-8 sm:w-10")}
+                        />
                         <div className="min-w-0 sm:flex-1">
                           {channel.number != null ? (
                             <span className="text-muted-foreground block text-[0.6875rem] leading-tight font-semibold tabular-nums">
@@ -1066,10 +1106,10 @@ export function TvGuidePage() {
                       }}
                     >
                       {isChunkLoading ? (
-                        <div className="flex h-full items-center gap-2 px-2">
-                          <Skeleton className="h-12 w-56 rounded-lg opacity-60" />
-                          <Skeleton className="h-12 w-80 rounded-lg opacity-45" />
-                          <Skeleton className="h-12 w-64 rounded-lg opacity-35" />
+                        <div className="flex h-full items-center gap-2 px-2 py-1">
+                          <Skeleton className="h-full max-h-12 w-56 rounded-lg opacity-60" />
+                          <Skeleton className="h-full max-h-12 w-80 rounded-lg opacity-45" />
+                          <Skeleton className="h-full max-h-12 w-64 rounded-lg opacity-35" />
                         </div>
                       ) : rowProgrammes.length === 0 ? (
                         <div className="text-muted-foreground/70 flex h-full items-center px-3 text-xs">
@@ -1102,11 +1142,13 @@ export function TvGuidePage() {
                           const isFocused =
                             isRowFocused && clampedFocus?.programmeIndex === progIndex;
                           const hasReminder = reminderProgrammeIds.has(programme.id);
-                          const genreClasses = getGenreCardStyle(
-                            programme.category ?? [],
-                            programme.title,
-                            channel.name,
-                          );
+                          const genreClasses = genreColors
+                            ? getGenreCardStyle(
+                                programme.category ?? [],
+                                programme.title,
+                                channel.name,
+                              )
+                            : NEUTRAL_CARD_STYLE;
 
                           return (
                             <button
@@ -1124,6 +1166,7 @@ export function TvGuidePage() {
                               className={cn(
                                 "border-border/50 absolute top-1 bottom-1 block overflow-clip rounded-lg border border-s-[3px] px-2 py-1.5 text-start transition-colors focus-visible:outline-none",
                                 genreClasses,
+                                isCompact && "top-0.5 bottom-0.5 py-0.5 leading-tight",
                                 isAiring && "ring-primary/35 ring-1 ring-inset",
                                 isFocused && "ring-primary z-10 ring-2 ring-inset",
                               )}
@@ -1132,7 +1175,12 @@ export function TvGuidePage() {
                                 width: `${widthPx}px`,
                               }}
                             >
-                              <div className="sticky start-[calc(var(--guide-channel-col)+6px)] z-10 inline-flex h-full max-w-[min(100%,calc(100vw-var(--guide-channel-col)-2.5rem))] min-w-0 flex-col justify-between gap-0.5">
+                              <div
+                                className={cn(
+                                  "sticky start-[calc(var(--guide-channel-col)+6px)] z-10 inline-flex h-full max-w-[min(100%,calc(100vw-var(--guide-channel-col)-2.5rem))] min-w-0 flex-col justify-between gap-0.5",
+                                  isCompact && "align-top",
+                                )}
+                              >
                                 <div className="flex min-w-0 items-center gap-1.5">
                                   <span className="text-foreground truncate text-xs leading-tight font-semibold">
                                     {programme.title}

@@ -32,6 +32,7 @@ import {
 } from "../api/discovery";
 import { GatewayProblemError } from "../api/gatewayClient";
 import { liveTvKeys, useLiveTvAccess } from "../api/queries";
+import { GuidePreferencesSection } from "../components/GuidePreferencesSection";
 import {
   getPreferredVariant,
   setPreferredVariant,
@@ -449,7 +450,10 @@ export function LiveTvSettingsPage() {
         </div>
       </section>
 
-      {/* Section 3: Account & Capabilities */}
+      {/* Section 3: Channels & Guide */}
+      <GuidePreferencesSection baseUrl={allowed ? baseUrl : null} />
+
+      {/* Section 4: Account & Capabilities */}
       {me ? (
         <section
           aria-labelledby="livetv-account-heading"

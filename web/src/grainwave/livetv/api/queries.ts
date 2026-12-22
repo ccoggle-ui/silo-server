@@ -2,12 +2,14 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOptionalAuth } from "@/hooks/useAuth";
 import { useCurrentProfile } from "@/hooks/useCurrentProfile";
+import { normalizeChannelIds } from "../prefs/channelOrder";
 import { discoverGatewayBaseUrl, type GatewayDiscoverySource } from "./discovery";
 import {
   addFollow,
   createReminder,
   deleteRecording,
   deleteReminder,
+  fetchChannelOrder,
   fetchChannels,
   fetchFavorites,
   fetchFollows,
@@ -23,12 +25,14 @@ import {
   fetchSportsSchedule,
   GatewayProblemError,
   removeFollow,
+  saveChannelOrder,
   saveFavorites,
   scheduleRecording,
   searchLiveTv,
 } from "./gatewayClient";
 import { getLiveTvAccessBlockReason, type LiveTvAccessBlockReason } from "./profileAccess";
 import type {
+  ChannelOrderResponse,
   FavoritesResponse,
   FollowedTeamDto,
   FollowsResponse,
@@ -58,6 +62,7 @@ export const liveTvKeys = {
   search: (baseUrl: string, query: string, limit?: number) =>
     [...liveTvKeys.all, "search", baseUrl, query, limit ?? "default"] as const,
   favorites: (baseUrl: string) => [...liveTvKeys.all, "favorites", baseUrl] as const,
+  channelOrder: (baseUrl: string) => [...liveTvKeys.all, "channelOrder", baseUrl] as const,
   reminders: (baseUrl: string) => [...liveTvKeys.all, "reminders", baseUrl] as const,
   recordings: (baseUrl: string) => [...liveTvKeys.all, "recordings", baseUrl] as const,
   follows: (baseUrl: string) => [...liveTvKeys.all, "follows", baseUrl] as const,
@@ -252,14 +257,19 @@ export function useToggleLiveTvFavorite(baseUrl: string | null) {
       if (!baseUrl) {
         throw new Error("Live TV gateway URL is required.");
       }
-      const key = liveTvKeys.favorites(baseUrl);
-      const current = queryClient.getQueryData<FavoritesResponse>(key);
+      // PUT replaces the whole list, so never build it from favorites that have not loaded or
+      // that a 412 marked out of date.
+      const current = await queryClient.fetchQuery({
+        queryKey: liveTvKeys.favorites(baseUrl),
+        queryFn: ({ signal }) => fetchFavorites(baseUrl, signal),
+        staleTime: Infinity,
+      });
       const id = String(channelId);
-      const existingIds = current?.channelIds ?? [];
+      const existingIds = normalizeChannelIds(current.channelIds);
       const nextIds = existingIds.includes(id)
         ? existingIds.filter((item) => item !== id)
         : [...existingIds, id];
-      return saveFavorites(baseUrl, nextIds, current?.etag);
+      return saveFavorites(baseUrl, nextIds, current.etag);
     },
     onSuccess: (data) => {
       if (baseUrl) {
@@ -269,6 +279,62 @@ export function useToggleLiveTvFavorite(baseUrl: string | null) {
     onError: (error) => {
       if (baseUrl && error instanceof GatewayProblemError && error.status === 412) {
         void queryClient.invalidateQueries({ queryKey: liveTvKeys.favorites(baseUrl) });
+      }
+    },
+  });
+}
+
+export function useLiveTvChannelOrder(baseUrl: string | null, enabled = true) {
+  return useQuery({
+    queryKey: liveTvKeys.channelOrder(baseUrl ?? ""),
+    queryFn: ({ signal }) => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return fetchChannelOrder(baseUrl, signal);
+    },
+    enabled: Boolean(baseUrl) && enabled,
+    staleTime: 60_000,
+  });
+}
+
+export interface SaveChannelListInput {
+  channelIds: string[];
+  /** The etag of the list the edit started from; the gateway answers 412 when it is outdated. */
+  etag: string;
+}
+
+/** Replaces the whole favorites list. Callers handle a 412 themselves so no edit is lost. */
+export function useSaveLiveTvFavorites(baseUrl: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channelIds, etag }: SaveChannelListInput): Promise<FavoritesResponse> => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return saveFavorites(baseUrl, channelIds, etag);
+    },
+    onSuccess: (data) => {
+      if (baseUrl) {
+        queryClient.setQueryData(liveTvKeys.favorites(baseUrl), data);
+      }
+    },
+  });
+}
+
+/** Replaces the whole channel order. Callers handle a 412 themselves so no edit is lost. */
+export function useSaveLiveTvChannelOrder(baseUrl: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ channelIds, etag }: SaveChannelListInput): Promise<ChannelOrderResponse> => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return saveChannelOrder(baseUrl, channelIds, etag);
+    },
+    onSuccess: (data) => {
+      if (baseUrl) {
+        queryClient.setQueryData(liveTvKeys.channelOrder(baseUrl), data);
       }
     },
   });

@@ -17,6 +17,8 @@ export interface ChannelGroupDto {
   id: number;
   name: string;
   order: number;
+  channelCount?: number;
+  sportsOnly?: boolean;
 }
 
 export interface ChannelDto {
@@ -76,6 +78,12 @@ export interface SearchResponse {
 }
 
 export interface FavoritesResponse {
+  etag: string;
+  channelIds: string[];
+}
+
+/** The caller's custom channel order. It can be partial and can name channels that no longer exist. */
+export interface ChannelOrderResponse {
   etag: string;
   channelIds: string[];
 }

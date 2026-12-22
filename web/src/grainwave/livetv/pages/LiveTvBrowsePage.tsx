@@ -5,6 +5,7 @@ import { useNavigate } from "react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AlertTriangle,
+  ArrowUpDown,
   CircleDot,
   Clock,
   Info,
@@ -23,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
   useLiveTvAccess,
+  useLiveTvChannelOrder,
   useLiveTvChannels,
   useLiveTvFavorites,
   useLiveTvNow,
@@ -32,9 +34,16 @@ import {
 } from "../api/queries";
 import type { ChannelDto, GuideProgrammeDto } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
+import { ChannelOrderDialog } from "../components/ChannelOrderDialog";
 import { ProgrammeSheet } from "../components/ProgrammeSheet";
-
-type GroupFilter = "all" | "favorites" | number;
+import {
+  type GroupFilter,
+  normalizeChannelIds,
+  orderGroups,
+  resolveGroupFilter,
+  selectChannels,
+} from "../prefs/channelOrder";
+import { useGuidePreferences } from "../prefs/guidePreferences";
 
 const TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
@@ -46,19 +55,6 @@ const DAY_TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
   hour: "numeric",
   minute: "2-digit",
 });
-
-function compareChannels(a: ChannelDto, b: ChannelDto): number {
-  if (a.number != null && b.number != null && a.number !== b.number) {
-    return a.number - b.number;
-  }
-  if (a.number != null && b.number == null) {
-    return -1;
-  }
-  if (a.number == null && b.number != null) {
-    return 1;
-  }
-  return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
-}
 
 function getProgressInfo(
   programme: GuideProgrammeDto | null | undefined,
@@ -115,10 +111,16 @@ export function LiveTvBrowsePage() {
   const channelsQuery = useLiveTvChannels(baseUrl);
   const nowQuery = useLiveTvNow(baseUrl);
   const favoritesQuery = useLiveTvFavorites(baseUrl);
+  const orderQuery = useLiveTvChannelOrder(baseUrl);
   const remindersQuery = useLiveTvReminders(baseUrl);
   const toggleFavorite = useToggleLiveTvFavorite(baseUrl);
 
-  const [activeGroup, setActiveGroup] = useState<GroupFilter>("all");
+  const { preferences } = useGuidePreferences();
+  const { hiddenGroupIds, groupOrder, defaultGroup } = preferences;
+
+  // Null until the user picks a group, so the default group applies.
+  const [chosenGroup, setActiveGroup] = useState<GroupFilter | null>(null);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -159,10 +161,10 @@ export function LiveTvBrowsePage() {
     return map;
   }, [allChannels]);
 
-  const sortedGroups = useMemo(() => {
-    const groups = channelsQuery.data?.groups ?? [];
-    return [...groups].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
-  }, [channelsQuery.data?.groups]);
+  const sortedGroups = useMemo(
+    () => orderGroups(channelsQuery.data?.groups ?? [], allChannels, groupOrder),
+    [channelsQuery.data?.groups, allChannels, groupOrder],
+  );
 
   const groupChannelCounts = useMemo(() => {
     const counts = new Map<number, number>();
@@ -173,12 +175,18 @@ export function LiveTvBrowsePage() {
   }, [allChannels]);
 
   const visibleGroups = useMemo(
-    () => sortedGroups.filter((group) => (groupChannelCounts.get(group.id) ?? 0) > 0),
-    [sortedGroups, groupChannelCounts],
+    () => sortedGroups.filter((group) => !hiddenGroupIds.includes(group.id)),
+    [sortedGroups, hiddenGroupIds],
   );
+  const activeGroup = resolveGroupFilter(chosenGroup ?? defaultGroup, visibleGroups);
+
+  const allCount = useMemo(() => {
+    const hidden = new Set(hiddenGroupIds);
+    return allChannels.filter((channel) => !hidden.has(channel.groupId)).length;
+  }, [allChannels, hiddenGroupIds]);
 
   const favoriteIds = useMemo(
-    () => new Set(favoritesQuery.data?.channelIds ?? []),
+    () => new Set(normalizeChannelIds(favoritesQuery.data?.channelIds ?? [])),
     [favoritesQuery.data?.channelIds],
   );
 
@@ -192,18 +200,23 @@ export function LiveTvBrowsePage() {
     return count;
   }, [allChannels, favoriteIds]);
 
-  const filteredChannels = useMemo(() => {
-    const filtered = allChannels.filter((channel) => {
-      if (activeGroup === "all") {
-        return true;
-      }
-      if (activeGroup === "favorites") {
-        return favoriteIds.has(String(channel.id));
-      }
-      return channel.groupId === activeGroup;
-    });
-    return filtered.sort(compareChannels);
-  }, [allChannels, activeGroup, favoriteIds]);
+  const filteredChannels = useMemo(
+    () =>
+      selectChannels({
+        channels: allChannels,
+        filter: activeGroup,
+        favoriteIds: favoritesQuery.data?.channelIds ?? [],
+        orderIds: orderQuery.data?.channelIds ?? [],
+        hiddenGroupIds,
+      }),
+    [
+      allChannels,
+      activeGroup,
+      favoritesQuery.data?.channelIds,
+      orderQuery.data?.channelIds,
+      hiddenGroupIds,
+    ],
+  );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual returns imperative helpers that are intentionally unmemoized
   const rowVirtualizer = useVirtualizer({
@@ -212,6 +225,13 @@ export function LiveTvBrowsePage() {
     estimateSize: () => 92,
     overscan: 10,
   });
+
+  // Waiting for the list that decides this view avoids showing it empty or out of order.
+  const isListLoading =
+    activeGroup === "favorites"
+      ? favoritesQuery.isLoading
+      : typeof activeGroup === "number" && orderQuery.isLoading;
+  const allHidden = activeGroup === "all" && allChannels.length > 0 && allCount === 0;
 
   const handleWatchChannel = (channelId: number) => {
     void navigate(`/tv/watch/${channelId}`);
@@ -266,6 +286,17 @@ export function LiveTvBrowsePage() {
             ) : null}
           </div>
 
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={allChannels.length === 0}
+            onClick={() => setIsEditorOpen(true)}
+          >
+            <ArrowUpDown className="size-3.5" aria-hidden="true" />
+            Edit channels
+          </Button>
+
           {isStale ? (
             <div className="border-warning/30 bg-warning/10 text-warning-label inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs">
               <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
@@ -303,7 +334,7 @@ export function LiveTvBrowsePage() {
                       : "bg-muted text-muted-foreground",
                   )}
                 >
-                  {allChannels.length}
+                  {allCount}
                 </span>
               </button>
 
@@ -572,7 +603,7 @@ export function LiveTvBrowsePage() {
             </>
           )}
         </div>
-      ) : channelsQuery.isLoading ? (
+      ) : channelsQuery.isLoading || isListLoading ? (
         <div className="space-y-3" aria-busy="true" aria-label="Loading channels">
           {Array.from({ length: 6 }).map((_, index) => (
             <Skeleton key={index} className="h-20 w-full rounded-xl" />
@@ -622,13 +653,15 @@ export function LiveTvBrowsePage() {
               </div>
               <div className="space-y-1">
                 <h2 className="text-foreground text-base font-semibold">
-                  No channels in this group
+                  {allHidden ? "All channel groups are hidden" : "No channels in this group"}
                 </h2>
                 <p className="text-muted-foreground text-sm">
-                  Select another category or view all channels.
+                  {allHidden
+                    ? "Show groups again in Live TV Settings."
+                    : "Select another category or view all channels."}
                 </p>
               </div>
-              {activeGroup !== "all" ? (
+              {activeGroup !== "all" && allCount > 0 ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -809,6 +842,17 @@ export function LiveTvBrowsePage() {
           </div>
         </div>
       )}
+
+      {isEditorOpen && baseUrl ? (
+        <ChannelOrderDialog
+          onClose={() => setIsEditorOpen(false)}
+          baseUrl={baseUrl}
+          channels={allChannels}
+          groups={sortedGroups}
+          hiddenGroupIds={hiddenGroupIds}
+          initialFilter={activeGroup}
+        />
+      ) : null}
 
       <ProgrammeSheet
         open={sheetSelection !== null}

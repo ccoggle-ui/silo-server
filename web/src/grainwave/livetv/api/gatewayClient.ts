@@ -8,6 +8,7 @@ import {
 } from "@/api/client";
 import { isAllowedGatewayUrlForOrigin, normalizeGatewayBaseUrl } from "./discovery";
 import type {
+  ChannelOrderResponse,
   ChannelsResponse,
   FavoritesResponse,
   FollowedTeamDto,
@@ -366,6 +367,27 @@ export function saveFavorites(
   etag?: string,
 ): Promise<FavoritesResponse> {
   return executeGatewayRequest<FavoritesResponse>(baseUrl, "/api/v1/me/favorites", {
+    method: "PUT",
+    headers: etag ? { "If-Match": etag } : undefined,
+    body: { channelIds },
+  });
+}
+
+export function fetchChannelOrder(
+  baseUrl: string,
+  signal?: AbortSignal,
+): Promise<ChannelOrderResponse> {
+  return executeGatewayRequest<ChannelOrderResponse>(baseUrl, "/api/v1/me/channel-order", {
+    signal,
+  });
+}
+
+export function saveChannelOrder(
+  baseUrl: string,
+  channelIds: string[],
+  etag?: string,
+): Promise<ChannelOrderResponse> {
+  return executeGatewayRequest<ChannelOrderResponse>(baseUrl, "/api/v1/me/channel-order", {
     method: "PUT",
     headers: etag ? { "If-Match": etag } : undefined,
     body: { channelIds },

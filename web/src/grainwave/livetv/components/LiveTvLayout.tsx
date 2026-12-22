@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
-import { Bell, CalendarDays, CircleDot, Radio, Settings, Trophy, Tv } from "lucide-react";
+import { Bell, CalendarDays, CircleDot, Keyboard, Radio, Settings, Trophy, Tv } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useLiveTvAccess } from "../api/queries";
+import { LiveTvShortcutsDialog } from "./LiveTvShortcutsDialog";
 
 const NAV_ITEMS = [
   { to: "/tv", label: "Channels", icon: Tv, end: true },
@@ -60,9 +62,42 @@ function useTabScroll() {
   return { navRef, hidden };
 }
 
+const TEXT_ENTRY_SELECTOR =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
+
+/** Calls `onOpen` when `?` is pressed outside text fields and open dialogs or menus. */
+function useShortcutsHotkey(onOpen: () => void) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== "?" ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      if (event.target instanceof Element && event.target.closest(TEXT_ENTRY_SELECTOR)) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) {
+        return;
+      }
+      event.preventDefault();
+      onOpen();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onOpen]);
+}
+
 export function LiveTvLayout() {
   const { me } = useLiveTvAccess();
   const { navRef, hidden } = useTabScroll();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const openShortcuts = useCallback(() => setShortcutsOpen(true), []);
+  useShortcutsHotkey(openShortcuts);
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-5">
@@ -77,14 +112,26 @@ export function LiveTvLayout() {
             </h1>
           </div>
 
-          {me ? (
-            <Badge
-              variant="secondary"
-              className="border-border/70 bg-card text-muted-foreground order-2 border px-2.5 py-1 text-xs font-medium tabular-nums sm:order-3 sm:ms-auto"
+          <div className="order-2 flex items-center gap-1.5 sm:order-3 sm:ms-auto">
+            {me ? (
+              <Badge
+                variant="secondary"
+                className="border-border/70 bg-card text-muted-foreground border px-2.5 py-1 text-xs font-medium tabular-nums"
+              >
+                {me.streamLimit} streams
+              </Badge>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              onClick={openShortcuts}
             >
-              {me.streamLimit} streams
-            </Badge>
-          ) : null}
+              <Keyboard className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
 
           {/* The frame stays outside the scroller so the edge fade covers only the tabs. */}
           <div className="border-border/70 bg-muted/80 order-3 w-full min-w-0 overflow-hidden rounded-xl border sm:order-2 sm:w-auto">
@@ -124,6 +171,8 @@ export function LiveTvLayout() {
       <div className="w-full min-w-0 flex-1">
         <Outlet />
       </div>
+
+      <LiveTvShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>
   );
 }
