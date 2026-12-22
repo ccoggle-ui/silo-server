@@ -116,9 +116,29 @@ export function buildTeamDirectory(games: readonly ScheduleGameDto[]): Directory
       if (!team || /^(tbd|tba)$/i.test(team.name.trim())) {
         continue;
       }
-      const id = `${game.league}:${team.espnId || foldTeamKey(team.name)}`;
-      if (!teams.has(id)) {
-        teams.set(id, { id, league: game.league, team });
+      const dedupeKey = `${game.league}:${foldTeamKey(team.name)}`;
+      const existing = teams.get(dedupeKey);
+      if (!existing) {
+        teams.set(dedupeKey, {
+          id: `${game.league}:${team.espnId || foldTeamKey(team.name)}`,
+          league: game.league,
+          team,
+        });
+        continue;
+      }
+      const nextScore = (team.espnId ? 2 : 0) + (team.logo ? 1 : 0);
+      const prevScore = (existing.team.espnId ? 2 : 0) + (existing.team.logo ? 1 : 0);
+      if (nextScore > prevScore) {
+        teams.set(dedupeKey, {
+          id: `${game.league}:${team.espnId || existing.team.espnId || foldTeamKey(team.name)}`,
+          league: game.league,
+          team: {
+            ...existing.team,
+            ...team,
+            espnId: team.espnId ?? existing.team.espnId,
+            logo: team.logo ?? existing.team.logo,
+          },
+        });
       }
     }
   }

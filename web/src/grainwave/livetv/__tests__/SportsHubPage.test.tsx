@@ -56,6 +56,7 @@ vi.mock("../api/queries", () => {
 });
 
 import { SportsHubPage } from "../pages/SportsHubPage";
+import { buildTeamDirectory } from "../components/SportsTeamBadge";
 
 function renderPage() {
   render(
@@ -120,5 +121,39 @@ describe("SportsHubPage", () => {
     live.update = { state: "pre" };
     renderPage();
     expect(screen.getByText("20-10-3")).toBeTruthy();
+  });
+
+  it("deduplicates provisional and ESPN entries for the same team in buildTeamDirectory", () => {
+    const provisional: ScheduleGameDto = {
+      ...game,
+      id: "t:prov1",
+      league: "nfl",
+      leagueName: "NFL",
+      home: { name: "Kansas City Chiefs", abbr: "KANS" },
+      away: { name: "New England Patriots", abbr: "NE" },
+    };
+    const canonical: ScheduleGameDto = {
+      ...game,
+      id: "espn:401",
+      league: "nfl",
+      leagueName: "NFL",
+      home: {
+        espnId: "12",
+        name: "Kansas City Chiefs",
+        abbr: "KC",
+        logo: "https://example.test/kc.png",
+      },
+      away: {
+        espnId: "17",
+        name: "New England Patriots",
+        abbr: "NE",
+        logo: "https://example.test/ne.png",
+      },
+    };
+    const dir = buildTeamDirectory([provisional, canonical]);
+    const kc = dir.filter((e) => e.team.name === "Kansas City Chiefs");
+    expect(kc).toHaveLength(1);
+    expect(kc[0]?.team.espnId).toBe("12");
+    expect(kc[0]?.team.logo).toBe("https://example.test/kc.png");
   });
 });
