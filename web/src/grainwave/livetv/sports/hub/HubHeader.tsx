@@ -1,32 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
-import { useLayoutEffect, useRef } from "react";
 import { Eye, EyeOff, Users } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { SportsCalendarDayDto } from "../../api/types";
 import { BOARD_FOCUS_INSET } from "../ui/boardClasses";
 import { BoardButton, LiveDot } from "../ui/BoardKit";
+import { useRevealSelected } from "../ui/useRevealSelected";
 
 export type LeagueFilter = "all" | "following" | (string & {});
-
-/** Keeps the pressed button of a sideways list on screen. */
-function useRevealPressed(selected: string) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const reveal = () => {
-      const list = ref.current;
-      const pressed = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
-      if (list && pressed) {
-        list.scrollLeft = pressed.offsetLeft - (list.clientWidth - pressed.offsetWidth) / 2;
-      }
-    };
-    reveal();
-    window.addEventListener("resize", reveal);
-    return () => window.removeEventListener("resize", reveal);
-  }, [selected]);
-  return ref;
-}
 
 const CHOICE = cn("shrink-0 font-bold uppercase transition-colors", BOARD_FOCUS_INSET);
 const CHOICE_ON = "bg-primary text-primary-foreground focus-visible:outline-primary-foreground";
@@ -57,7 +39,7 @@ export function HubToolbar({
   hideScores,
   onHideScoresChange,
 }: HubToolbarProps) {
-  const listRef = useRevealPressed(league);
+  const listRef = useRevealSelected(league);
   const options = [
     { id: "all", label: "All" },
     ...(followCount > 0 || league === "following" ? [{ id: "following", label: "Following" }] : []),
@@ -132,7 +114,7 @@ export interface CalendarStripProps {
 
 /** A row of days; the ones with games in progress have the live dot. */
 export function CalendarStrip({ days, selectedDate, onSelect }: CalendarStripProps) {
-  const listRef = useRevealPressed(selectedDate);
+  const listRef = useRevealSelected(selectedDate);
   return (
     <div
       ref={listRef}

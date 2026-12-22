@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+/* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
 import { useId, type ComponentProps, type ReactNode } from "react";
+import { ArrowLeft, X } from "lucide-react";
+import { Dialog as DialogPrimitive } from "radix-ui";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -50,16 +53,30 @@ export interface BoardSectionProps {
   live?: boolean;
   /** A control at the end of the header line. */
   action?: ReactNode;
+  /** Keeps the header line at the top of the scrolling box while the section scrolls under it. */
+  pinHeader?: boolean;
   className?: string;
   children: ReactNode;
 }
 
 /** A titled part of a board: a named region with a small uppercase header. */
-export function BoardSection({ title, live, action, className, children }: BoardSectionProps) {
+export function BoardSection({
+  title,
+  live,
+  action,
+  pinHeader = false,
+  className,
+  children,
+}: BoardSectionProps) {
   const headingId = useId();
   return (
     <section aria-labelledby={headingId} className={cn("min-w-0 space-y-2", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <div
+        className={cn(
+          "flex flex-wrap items-center justify-between gap-x-3 gap-y-1",
+          pinHeader && "bg-background sticky top-0 z-10",
+        )}
+      >
         <h3
           id={headingId}
           className="text-muted-foreground flex items-center gap-2 text-sm leading-6 font-bold tracking-[0.16em] uppercase"
@@ -110,6 +127,37 @@ export function BoardButton({
     <Button type="button" variant={variant} className={classes} {...props}>
       {children}
     </Button>
+  );
+}
+
+/** The link at the top of a screen to the one it belongs to. */
+export function BackLink({ to, label }: { to: string; label: string }) {
+  return (
+    <BoardButton to={to} aria-label={`Back to ${label}`}>
+      <ArrowLeft className="rtl:rotate-180" aria-hidden="true" />
+      {label}
+    </BoardButton>
+  );
+}
+
+/** The title and the close button on top of a sheet or dialog; `children` is its title element. */
+export function BoardDialogHeader({ children }: { children: ReactNode }) {
+  return (
+    <div className="border-border flex items-start justify-between gap-3 border-b ps-4">
+      <div className="min-w-0 flex-1 py-2.5">{children}</div>
+      <DialogPrimitive.Close asChild>
+        <BoardButton aria-label="Close" className="focus-visible:-outline-offset-3">
+          <X className="size-5" aria-hidden="true" />
+        </BoardButton>
+      </DialogPrimitive.Close>
+    </div>
+  );
+}
+
+/** A line of text where a list would be. */
+export function BoardNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="bg-card text-muted-foreground px-4 py-4 text-base wrap-anywhere">{children}</p>
   );
 }
 

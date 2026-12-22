@@ -5,6 +5,7 @@ import { fetchSportsGameDetail } from "../../api/gatewayClient";
 import { liveTvKeys } from "../../api/queries";
 import type { ScheduleGameDto } from "../../api/types";
 import { showErrorToast } from "../../components/SportsTeamBadge";
+import { sportsWatchState } from "../../player/sportsWatch";
 import { tuneOrder } from "../tuneOrder";
 
 const DETAIL_STALE_MS = 30_000;
@@ -31,7 +32,7 @@ export function useTuneGame({ baseUrl, tz, gatewayRanked, onUnavailable }: UseTu
         queryFn: ({ signal }) => fetchSportsGameDetail(baseUrl, game.id, tz, signal),
         staleTime: DETAIL_STALE_MS,
       });
-      return tuneOrder(detail.channels, gatewayRanked)[0] ?? null;
+      return tuneOrder(detail.channels, gatewayRanked);
     },
   });
 
@@ -42,9 +43,12 @@ export function useTuneGame({ baseUrl, tz, gatewayRanked, onUnavailable }: UseTu
     // Callbacks given here do not run once the page is gone, so a slow answer cannot pull the
     // viewer away from wherever they went.
     mutation.mutate(game, {
-      onSuccess: (target) => {
+      onSuccess: (targets) => {
+        const target = targets[0];
         if (target) {
-          void navigate(`/tv/watch/${target.streamId}`);
+          void navigate(`/tv/watch/${target.streamId}`, {
+            state: sportsWatchState(game.title, targets, target.channelId),
+          });
           return;
         }
         showErrorToast("No channel for this game can be played here yet.");

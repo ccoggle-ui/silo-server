@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ScheduleGameDto, SportsGameChannelDto, SportsLiveGameDto } from "../api/types";
+import type {
+  FollowedTeamDto,
+  ScheduleGameDto,
+  SportsGameChannelDto,
+  SportsLiveGameDto,
+  SportsTeamDto,
+} from "../api/types";
 import { setSportsHideScores } from "../player/recordingPlayback";
 import { localDayOf } from "../sports/hubSections";
 
@@ -47,13 +53,22 @@ let schedule = { now: EARLIER, updatedAt: 1, game };
 let otherGames: ScheduleGameDto[] = [];
 let channels: SportsGameChannelDto[] = [];
 let live: { now: string; updatedAt: number; update: Partial<SportsLiveGameDto> };
+let features: string[] = [];
+let follows: FollowedTeamDto[] = [];
+let teams: SportsTeamDto[] = [];
+const toggleReminder = vi.fn();
+
+vi.mock("../api/gatewayClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api/gatewayClient")>()),
+  fetchSportsGameDetail: () => Promise.resolve({ game: schedule.game, channels, broadcasts: [] }),
+}));
 
 vi.mock("../api/queries", async (importOriginal) => {
   const idleQuery = () => ({ data: undefined, isLoading: false, isError: false, refetch: vi.fn() });
   const idleMutation = () => ({ isPending: false, mutate: vi.fn() });
   return {
     ...(await importOriginal<typeof import("../api/queries")>()),
-    useLiveTvAccess: () => ({ baseUrl: "https://tv.example.com", me: { features: [] } }),
+    useLiveTvAccess: () => ({ baseUrl: "https://tv.example.com", me: { features } }),
     useSportsSchedule: () => ({
       ...idleQuery(),
       data: { now: schedule.now, sports: [], games: [schedule.game, ...otherGames] },
@@ -69,11 +84,14 @@ vi.mock("../api/queries", async (importOriginal) => {
       ...idleQuery(),
       data: { game: schedule.game, channels, broadcasts: [] },
     }),
-    useSportsTeams: idleQuery,
+    useSportsTeams: () => ({
+      ...idleQuery(),
+      data: { leagues: [{ id: "nhl", name: "NHL", teams }] },
+    }),
     useSportsGameEnrichment: idleQuery,
-    useLiveTvReminders: idleQuery,
-    useLiveTvFollows: idleQuery,
-    useToggleLiveTvReminder: idleMutation,
+    useLiveTvReminders: () => ({ ...idleQuery(), data: { reminders: [] } }),
+    useLiveTvFollows: () => ({ ...idleQuery(), data: { etag: "1", follows } }),
+    useToggleLiveTvReminder: () => ({ isPending: false, mutate: toggleReminder }),
     useToggleLiveTvFollow: idleMutation,
   };
 });
@@ -81,11 +99,24 @@ vi.mock("../api/queries", async (importOriginal) => {
 import { SportsHubPage } from "../pages/SportsHubPage";
 import { buildTeamDirectory } from "../components/SportsTeamBadge";
 
+/** Stands in for the player and shows what it was opened with. */
+function WatchProbe() {
+  const { pathname, state } = useLocation();
+  return <output>{JSON.stringify({ pathname, state })}</output>;
+}
+
+function watched() {
+  return JSON.parse(screen.getByRole("status").textContent ?? "");
+}
+
 function renderPage() {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
-        <SportsHubPage />
+      <MemoryRouter initialEntries={["/tv/sports"]}>
+        <Routes>
+          <Route path="/tv/sports" element={<SportsHubPage />} />
+          <Route path="/tv/watch/:channelId" element={<WatchProbe />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -99,6 +130,10 @@ describe("SportsHubPage", () => {
     schedule = { now: EARLIER, updatedAt: 1, game };
     otherGames = [];
     channels = [];
+    features = [];
+    follows = [];
+    teams = [];
+    toggleReminder.mockClear();
     live = { now: LATER, updatedAt: 2, update: { awayScore: 7 } };
   });
 
@@ -219,7 +254,80 @@ describe("SportsHubPage", () => {
 
     fireEvent.click(watchOn.getByRole("button", { name: "All 4 channels" }));
     const sheet = within(screen.getByRole("dialog"));
-    expect(document.activeElement).toBe(sheet.getByRole("heading", { name: "Watch on" }));
+    expect(document.activeElement).toBe(sheet.getByRole("region", { name: "Watch on" }));
+  });
+
+  it("gives the player the game and its channels from a channel link", () => {
+    channels = [channel(0, "linear", "ESPN"), channel(1, "teamarr", "PIT @ PHI")];
+    renderPage();
+    fireEvent.click(screen.getByRole("link", { name: /^Watch ESPN/ }));
+    expect(watched()).toMatchObject({
+      pathname: "/tv/watch/100",
+      state: {
+        sportsWatch: {
+          gameTitle: "Penguins at Flyers",
+          currentChannelId: "main:100",
+          targets: [{ channelId: "main:101" }, { channelId: "main:100" }],
+        },
+      },
+    });
+  });
+
+  it("plays the first channel in tune order from the Watch button of another live game", async () => {
+    otherGames = [{ ...otherGame, channelCount: 2 }];
+    channels = [channel(0, "linear", "ESPN"), channel(1, "teamarr", "SEA @ SJ")];
+    renderPage();
+    const alsoLive = within(screen.getByRole("region", { name: "Also live" }));
+    fireEvent.click(alsoLive.getByRole("button", { name: "Watch Kraken at Sharks" }));
+    await waitFor(() =>
+      expect(watched()).toMatchObject({
+        pathname: "/tv/watch/101",
+        state: {
+          sportsWatch: {
+            gameTitle: "Kraken at Sharks",
+            currentChannelId: "main:101",
+            targets: [{ channelId: "main:101" }, { channelId: "main:100" }],
+          },
+        },
+      }),
+    );
+  });
+
+  it("links the tile of a followed team to its page", () => {
+    features = ["sports.teams"];
+    follows = [{ league: "nhl", teamKey: "15" }];
+    teams = [
+      {
+        id: "15",
+        league: "nhl",
+        name: "Philadelphia Flyers",
+        shortName: "Flyers",
+        abbr: "PHI",
+        location: "Philadelphia",
+        followed: true,
+        channelCount: 1,
+      },
+    ];
+    renderPage();
+    const yourTeams = within(screen.getByRole("region", { name: "Your teams" }));
+    expect(yourTeams.getByRole("link", { name: /Flyers/ }).getAttribute("href")).toBe(
+      "/tv/sports/teams/nhl/15",
+    );
+  });
+
+  it("sets a reminder on the first channel in tune order", () => {
+    schedule.game = { ...game, state: "pre", startUtc: "2026-12-21T21:00:00Z" };
+    live.update = { state: "pre" };
+    channels = [channel(0, "linear", "ESPN"), channel(1, "teamarr", "PIT @ PHI")];
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Remind me" }));
+    expect(toggleReminder.mock.calls[0]?.[0]).toEqual({
+      kind: "game",
+      refId: "g1",
+      channelId: "101",
+      startUtc: "2026-12-21T21:00:00Z",
+      title: "Penguins at Flyers",
+    });
   });
 
   it("deduplicates provisional and ESPN entries for the same team in buildTeamDirectory", () => {

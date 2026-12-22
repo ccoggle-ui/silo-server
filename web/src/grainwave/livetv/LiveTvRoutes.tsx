@@ -11,6 +11,8 @@ import { LiveTvWatchPage } from "./pages/LiveTvWatchPage";
 import { RecordingsPage } from "./pages/RecordingsPage";
 import { RemindersPage } from "./pages/RemindersPage";
 import { SportsHubPage } from "./pages/SportsHubPage";
+import { SportsTeamPage } from "./pages/SportsTeamPage";
+import { SportsTeamsPage } from "./pages/SportsTeamsPage";
 import { TvGuidePage } from "./pages/TvGuidePage";
 
 const MultiViewPage = lazy(() => import("./pages/MultiViewPage"));
@@ -28,6 +30,8 @@ export function LiveTvRoutes() {
         <Route index element={<LiveTvBrowsePage />} />
         <Route path="guide" element={<TvGuidePage />} />
         <Route path="sports" element={<SportsHubPage />} />
+        <Route path="sports/teams" element={<SportsTeamsPage />} />
+        <Route path="sports/teams/:league/:teamId" element={<SportsTeamPage />} />
         <Route path="recordings" element={<RecordingsPage />} />
         <Route path="reminders" element={<RemindersPage />} />
       </Route>

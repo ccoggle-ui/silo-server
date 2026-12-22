@@ -1,15 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
 import { useMemo, useState } from "react";
-import { Check, Loader2, Plus, RefreshCw, Search, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Loader2, Plus, RefreshCw, Search, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -20,8 +13,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import { useSportsSchedule } from "../api/queries";
 import type { FollowedTeamDto } from "../api/types";
+import { BoardButton, BoardDialogHeader, BoardNote, BoardSection } from "../sports/ui/BoardKit";
+import { FollowButton } from "../sports/ui/FollowButton";
+import { TeamLogoSlab } from "../sports/ui/TeamParts";
+import { useFollowToggle, useKeptFollows } from "../sports/ui/useFollowToggle";
 import {
   buildTeamDirectory,
   findTeamFollow,
@@ -29,8 +27,6 @@ import {
   KNOWN_LEAGUES,
   leagueLabel,
   showErrorToast,
-  SportsTeamBadge,
-  useTeamFollows,
   type DirectoryTeam,
 } from "./SportsTeamBadge";
 import { useReturnFocus } from "./useReturnFocus";
@@ -39,6 +35,11 @@ const ALL_LEAGUES = "all";
 /** College leagues alone can add hundreds of teams; search narrows the rest. */
 const MAX_VISIBLE_TEAMS = 60;
 const MAX_TEAM_NAME_LENGTH = 100;
+
+const FIELD =
+  "min-h-11 rounded-none text-base data-[size=default]:h-auto md:text-base focus-visible:ring-foreground";
+const OPTION = "min-h-11 rounded-none text-base";
+const TEAM_GRID = "grid gap-2 @[34rem]/follows:grid-cols-2";
 
 export interface SportsFollowsModalProps {
   open: boolean;
@@ -70,14 +71,17 @@ export function SportsFollowsModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         {...returnFocus}
-        className="flex max-h-[calc(100dvh-4rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
+        showCloseButton={false}
+        className="sports-board flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-2xl"
       >
-        <DialogHeader className="border-border/70 border-b px-5 py-4 text-start max-sm:*:data-[slot=dialog-title]:ps-0">
-          <DialogTitle>My teams</DialogTitle>
-          <DialogDescription>
+        <BoardDialogHeader>
+          <DialogTitle className="text-xl leading-tight font-bold tracking-wide uppercase">
+            My teams
+          </DialogTitle>
+          <DialogDescription className="text-base leading-snug">
             Followed teams stay pinned on the Sports page with their scores and channels.
           </DialogDescription>
-        </DialogHeader>
+        </BoardDialogHeader>
         <FollowsBody baseUrl={baseUrl} tz={tz} todayIso={todayIso} />
       </DialogContent>
     </Dialog>
@@ -90,8 +94,9 @@ function FollowsBody({
   todayIso,
 }: Pick<SportsFollowsModalProps, "baseUrl" | "tz" | "todayIso">) {
   const weekQuery = useSportsSchedule(baseUrl, { from: todayIso, days: 7, tz });
-  const { follows, isLoading, isError, pendingKey, followFor, toggleFollow } =
-    useTeamFollows(baseUrl);
+  const { follows, isLoading, isError, isPending, isFollowing, followFor, toggle, buttonProps } =
+    useFollowToggle(baseUrl);
+  const { listed, keep } = useKeptFollows(follows);
 
   const [search, setSearch] = useState("");
   const [league, setLeague] = useState(ALL_LEAGUES);
@@ -136,65 +141,70 @@ function FollowsBody({
       showErrorToast(`You already follow ${known?.team.name ?? name}.`);
       return;
     }
-    toggleFollow(known ? followFor(known.league, known.team) : typed, () => setNewTeamName(""));
+    toggle(known ? followFor(known.league, known.team) : typed, () => setNewTeamName(""));
   };
 
   return (
-    <div className="overlay-scroll min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 py-5">
-      <section aria-labelledby="followed-teams-heading" className="space-y-2.5">
-        <h3 id="followed-teams-heading" className="text-sm font-semibold">
-          Following
-        </h3>
+    <div className="overlay-scroll @container/follows min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4">
+      <BoardSection title="Following">
         {isLoading ? (
-          <Skeleton className="h-9 w-48 rounded-lg" />
+          <Skeleton className="h-11 w-48 rounded-none" />
         ) : isError ? (
-          <p role="alert" className="text-destructive-label text-sm">
+          <p role="alert" className="bg-card px-4 py-4 text-base">
             Your teams could not be loaded. Close this window and try again.
           </p>
-        ) : follows.length === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            You don&rsquo;t follow any teams yet. Pick some below.
-          </p>
+        ) : listed.length === 0 ? (
+          <BoardNote>You don&rsquo;t follow any teams yet. Pick some below.</BoardNote>
         ) : (
           <ul className="flex flex-wrap gap-2">
-            {follows.map((follow) => {
+            {listed.map((follow) => {
               const name = followName(follow, directory);
+              const isFollowed = isFollowing(follow);
               return (
                 <li
                   key={followKey(follow)}
-                  className="bg-card flex max-w-full items-center gap-2 rounded-lg ps-3 text-sm"
+                  className="bg-card flex max-w-full items-stretch gap-2 ps-3 text-base leading-tight"
                 >
-                  <span className="text-muted-foreground shrink-0 text-xs font-bold tracking-wide uppercase">
+                  <span className="text-muted-foreground shrink-0 self-center text-sm tracking-wide uppercase">
                     {leagueLabel(follow.league)}
                   </span>
-                  <span className="text-foreground truncate font-medium capitalize">{name}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Unfollow ${name}`}
-                    onClick={() => toggleFollow(follow)}
-                    className="text-muted-foreground"
-                  >
-                    {pendingKey === followKey(follow) ? (
-                      <Loader2 className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <X aria-hidden="true" />
+                  <span
+                    className={cn(
+                      "min-w-0 self-center py-2 font-bold wrap-anywhere capitalize",
+                      !isFollowed && "text-muted-foreground",
                     )}
-                  </Button>
+                  >
+                    {name}
+                  </span>
+                  <BoardButton
+                    aria-label={`${isFollowed ? "Unfollow" : "Follow"} ${name}`}
+                    aria-busy={isPending(follow)}
+                    onClick={() => {
+                      keep(follow);
+                      toggle(follow);
+                    }}
+                  >
+                    {isPending(follow) ? (
+                      <Loader2
+                        className="animate-spin motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />
+                    ) : isFollowed ? (
+                      <X aria-hidden="true" />
+                    ) : (
+                      <Plus aria-hidden="true" />
+                    )}
+                  </BoardButton>
                 </li>
               );
             })}
           </ul>
         )}
-      </section>
+      </BoardSection>
 
-      <section aria-labelledby="find-teams-heading" className="space-y-3">
-        <h3 id="find-teams-heading" className="text-sm font-semibold">
-          Teams playing this week
-        </h3>
-        <div className="flex gap-2">
-          <div className="relative min-w-0 flex-1">
+      <BoardSection title="Teams from upcoming games">
+        <div className="flex flex-wrap gap-2">
+          <div className="relative min-w-0 flex-[1_1_12rem]">
             <Search
               className="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
               aria-hidden="true"
@@ -205,17 +215,22 @@ function FollowsBody({
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search teams"
               aria-label="Search teams"
-              className="ps-9"
+              className={cn(FIELD, "ps-9")}
             />
           </div>
           <Select value={league} onValueChange={setLeague}>
-            <SelectTrigger aria-label="Filter teams by league" className="w-32 shrink-0 sm:w-40">
+            <SelectTrigger
+              aria-label="Filter teams by league"
+              className={cn(FIELD, "min-w-40 flex-[0_1_10rem]")}
+            >
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_LEAGUES}>All leagues</SelectItem>
+            <SelectContent className="sports-board rounded-none">
+              <SelectItem value={ALL_LEAGUES} className={OPTION}>
+                All leagues
+              </SelectItem>
               {directoryLeagues.map((id) => (
-                <SelectItem key={id} value={id}>
+                <SelectItem key={id} value={id} className={OPTION}>
                   {leagueLabel(id)}
                 </SelectItem>
               ))}
@@ -224,125 +239,101 @@ function FollowsBody({
         </div>
 
         {weekQuery.isLoading ? (
-          <div aria-busy="true" aria-label="Loading teams" className="grid gap-2 sm:grid-cols-2">
+          <div role="status" aria-label="Loading teams" className={TEAM_GRID}>
             {Array.from({ length: 6 }, (_, index) => (
-              <Skeleton key={index} className="h-14 rounded-lg" />
+              <Skeleton key={index} className="h-16 rounded-none" />
             ))}
           </div>
         ) : weekQuery.isError && !weekQuery.data ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <p className="text-muted-foreground text-sm">
-              This week&rsquo;s teams could not be loaded. You can still add a team by name.
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void weekQuery.refetch()}
-            >
+          <>
+            <BoardNote>
+              The teams of upcoming games could not be loaded. You can still add a team by name.
+            </BoardNote>
+            <BoardButton onClick={() => void weekQuery.refetch()}>
               <RefreshCw aria-hidden="true" />
               Retry
-            </Button>
-          </div>
+            </BoardButton>
+          </>
         ) : visibleTeams.length === 0 ? (
-          <p className="text-muted-foreground text-sm">
-            No matching team plays in the next 7 days. Add it by name below.
-          </p>
+          <BoardNote>No matching team plays in the next 7 days. Add it by name below.</BoardNote>
         ) : (
           <>
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {visibleTeams.map((entry) => {
-                const follow = followFor(entry.league, entry.team);
-                const isFollowed = Boolean(findTeamFollow(follows, entry.league, entry.team));
-                return (
-                  <li
-                    key={entry.id}
-                    className="bg-card flex min-w-0 items-center gap-3 rounded-lg px-3 py-2"
-                  >
-                    <SportsTeamBadge
-                      name={entry.team.name}
-                      abbr={entry.team.abbr}
-                      logo={entry.team.logo}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-foreground truncate text-sm font-medium">
-                        {entry.team.name}
-                      </p>
-                      <p className="text-muted-foreground text-xs">{leagueLabel(entry.league)}</p>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={isFollowed ? "secondary" : "outline"}
-                      aria-pressed={isFollowed}
-                      aria-label={`${isFollowed ? "Following" : "Follow"} ${entry.team.name}`}
-                      disabled={!canEdit}
-                      onClick={() => toggleFollow(follow)}
-                    >
-                      {pendingKey === followKey(follow) ? (
-                        <Loader2 className="animate-spin" aria-hidden="true" />
-                      ) : isFollowed ? (
-                        <Check aria-hidden="true" />
-                      ) : (
-                        <Plus aria-hidden="true" />
-                      )}
-                      {isFollowed ? "Following" : "Follow"}
-                    </Button>
-                  </li>
-                );
-              })}
+            <ul className={TEAM_GRID}>
+              {visibleTeams.map((entry) => (
+                <li key={entry.id} className="bg-card flex min-h-16 min-w-0 items-stretch">
+                  <TeamLogoSlab league={entry.league} team={entry.team} size={36} />
+                  <div className="min-w-0 flex-1 self-center py-2 ps-1 pe-2 leading-tight">
+                    <p className="text-lg leading-tight font-bold wrap-anywhere">
+                      {entry.team.name}
+                    </p>
+                    <p className="text-muted-foreground text-sm">{leagueLabel(entry.league)}</p>
+                  </div>
+                  <FollowButton {...buttonProps(entry.league, entry.team)} variant="icon" />
+                </li>
+              ))}
             </ul>
             {matches.length > visibleTeams.length ? (
-              <p className="text-muted-foreground text-xs">
+              <p className="text-muted-foreground text-base">
                 Showing {visibleTeams.length} of {matches.length} teams. Search or pick a league to
                 see the rest.
               </p>
             ) : null}
           </>
         )}
-      </section>
+      </BoardSection>
 
-      <form onSubmit={handleAddByName} className="space-y-3">
-        <div className="space-y-1">
-          <h3 className="text-sm font-semibold">Add by team name</h3>
-          <p id="add-team-hint" className="text-muted-foreground text-xs">
+      <BoardSection title="Add by team name">
+        <form onSubmit={handleAddByName} className="space-y-3">
+          <p id="add-team-hint" className="text-muted-foreground text-base leading-snug">
             For a team that isn&rsquo;t playing this week. Use the full name, such as Utah Jazz, or
             the scoreboard abbreviation.
           </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-          <div className="space-y-1.5">
-            <Label htmlFor="add-team-league">League</Label>
-            <Select value={newTeamLeague} onValueChange={setNewTeamLeague}>
-              <SelectTrigger id="add-team-league" className="w-full sm:w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {KNOWN_LEAGUES.map((known) => (
-                  <SelectItem key={known.id} value={known.id}>
-                    {known.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex-[0_1_10rem] space-y-1.5">
+              <Label htmlFor="add-team-league" className="text-base">
+                League
+              </Label>
+              <Select value={newTeamLeague} onValueChange={setNewTeamLeague}>
+                <SelectTrigger id="add-team-league" className={cn(FIELD, "w-full min-w-40")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="sports-board rounded-none">
+                  {KNOWN_LEAGUES.map((known) => (
+                    <SelectItem key={known.id} value={known.id} className={OPTION}>
+                      {known.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="min-w-0 flex-[1_1_12rem] space-y-1.5">
+              <Label htmlFor="add-team-name" className="text-base">
+                Team
+              </Label>
+              <Input
+                id="add-team-name"
+                value={newTeamName}
+                onChange={(event) => setNewTeamName(event.target.value)}
+                maxLength={MAX_TEAM_NAME_LENGTH}
+                autoComplete="off"
+                aria-describedby="add-team-hint"
+                className={FIELD}
+              />
+            </div>
+            {/* Not disabled while the field is empty: it empties after a follow, and a disabled
+                button loses focus. */}
+            <BoardButton
+              type="submit"
+              disabled={!canEdit}
+              aria-disabled={!newTeamName.trim()}
+              className="aria-disabled:opacity-60"
+            >
+              <Plus aria-hidden="true" />
+              Follow team
+            </BoardButton>
           </div>
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <Label htmlFor="add-team-name">Team</Label>
-            <Input
-              id="add-team-name"
-              value={newTeamName}
-              onChange={(event) => setNewTeamName(event.target.value)}
-              maxLength={MAX_TEAM_NAME_LENGTH}
-              autoComplete="off"
-              aria-describedby="add-team-hint"
-            />
-          </div>
-          <Button type="submit" variant="secondary" disabled={!newTeamName.trim() || !canEdit}>
-            <Plus aria-hidden="true" />
-            Follow team
-          </Button>
-        </div>
-      </form>
+        </form>
+      </BoardSection>
     </div>
   );
 }

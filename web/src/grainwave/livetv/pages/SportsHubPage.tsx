@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Loader2, RefreshCw, Trophy } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { GatewayProblemError } from "../api/gatewayClient";
 import {
   useLiveTvAccess,
   useSportsCalendar,
@@ -16,7 +15,6 @@ import type { ScheduleGameDto, SportsTeamDto } from "../api/types";
 import { SportsFollowsModal } from "../components/SportsFollowsModal";
 import { SportsGameDetailSheet } from "../components/SportsGameDetailSheet";
 import { leagueLabel, useTeamFollows } from "../components/SportsTeamBadge";
-import { getSportsHideScores, setSportsHideScores } from "../player/recordingPlayback";
 import { AlsoLive } from "../sports/hub/AlsoLive";
 import { FeaturedGame } from "../sports/hub/FeaturedGame";
 import { CalendarStrip, HubToolbar, type LeagueFilter } from "../sports/hub/HubHeader";
@@ -32,17 +30,17 @@ import {
 import { GAME_GRID, GAME_GRID_ITEM } from "../sports/ui/boardClasses";
 import { BoardButton, BoardNotice, BoardSection, BoardSurface } from "../sports/ui/BoardKit";
 import { GameCard } from "../sports/ui/GameCard";
+import { LOCAL_TIME_ZONE, useBoardClock } from "../sports/ui/useBoardClock";
+import { useHiddenScores } from "../sports/ui/useHiddenScores";
+import { isWaitingForSports, useNotReadyRetry } from "../sports/ui/useNotReadyRetry";
 import { isLiveFeedCurrent, mergeLiveUpdate } from "./sportsLiveMerge";
 
 const CALENDAR_DAYS_BEFORE = 2;
 const CALENDAR_DAYS_AFTER = 10;
 const FOLLOWED_GAMES_DAYS = 7;
-const CLOCK_TICK_MS = 30_000;
 const SCHEDULE_REFRESH_MS = 60_000;
-const NOT_READY_RETRY_MS = 8_000;
 const LIVE_LEAD_MS = 15 * 60_000;
 
-const LOCAL_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York";
 const NO_TEAMS: SportsTeamDto[] = [];
 
 type SheetSection = "overview" | "channels";
@@ -61,24 +59,6 @@ function formatIsoDate(isoDate: string, options: Intl.DateTimeFormatOptions): st
   });
 }
 
-function isSportsNotReady(error: unknown): error is GatewayProblemError {
-  return (
-    error instanceof GatewayProblemError &&
-    error.status === 503 &&
-    (error.code ?? error.reason) === "sports_not_ready"
-  );
-}
-
-/** The game without its clock and records, for the detail sheet while scores are hidden. */
-function withoutSpoilers(game: ScheduleGameDto): ScheduleGameDto {
-  return {
-    ...game,
-    detail: undefined,
-    away: game.away && { ...game.away, record: undefined },
-    home: game.home && { ...game.home, record: undefined },
-  };
-}
-
 export function SportsHubPage() {
   const { baseUrl, me } = useLiveTvAccess();
   const tz = LOCAL_TIME_ZONE;
@@ -86,18 +66,14 @@ export function SportsHubPage() {
   const hasTeamChannels = Boolean(me?.features?.includes("sports.teamChannels"));
   const teamsPath = hasTeamPages ? "/tv/sports/teams" : null;
 
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const interval = window.setInterval(() => setNowMs(Date.now()), CLOCK_TICK_MS);
-    return () => window.clearInterval(interval);
-  }, []);
+  const nowMs = useBoardClock();
   const todayIso = localDayOf(nowMs, tz);
 
   // null follows today, so the board rolls over at midnight.
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [league, setLeague] = useState<LeagueFilter>("all");
-  const [hideScores, setHideScores] = useState(getSportsHideScores);
-  const [revealedIds, setRevealedIds] = useState<ReadonlySet<string>>(new Set());
+  const { hideScores, isRevealed, hidesScores, changeHideScores, changeRevealed } =
+    useHiddenScores();
   const [followsOpen, setFollowsOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetTarget, setSheetTarget] = useState<{
@@ -162,18 +138,11 @@ export function SportsHubPage() {
     return () => window.clearInterval(interval);
   }, [baseUrl, isLiveBoard, refetchCalendar, refetchSchedule]);
 
-  const notReadyError = isSportsNotReady(scheduleQuery.error) ? scheduleQuery.error : null;
-  const retryDelayMs = notReadyError ? (notReadyError.retryAfterMs ?? NOT_READY_RETRY_MS) : null;
-  useEffect(() => {
-    if (retryDelayMs === null) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      void refetchSchedule();
-      void refetchCalendar();
-    }, retryDelayMs);
-    return () => window.clearTimeout(timer);
-  }, [refetchCalendar, refetchSchedule, retryDelayMs, scheduleQuery.errorUpdatedAt]);
+  const handleRetry = useCallback(() => {
+    void refetchSchedule();
+    void refetchCalendar();
+  }, [refetchCalendar, refetchSchedule]);
+  useNotReadyRetry(scheduleQuery, handleRetry);
 
   const dayGames = useMemo(() => {
     const updates = new Map((liveGames ?? []).map((game) => [game.id, game]));
@@ -266,28 +235,9 @@ export function SportsHubPage() {
     onUnavailable: (game) => openGame(game, "channels"),
   });
 
-  const hidesScores = (game: ScheduleGameDto) => hideScores && !revealedIds.has(game.id);
-  const handleHideScoresChange = (hide: boolean) => {
-    setHideScores(hide);
-    setSportsHideScores(hide);
-    setRevealedIds(new Set());
-  };
-  const handleRevealedChange = (game: ScheduleGameDto, isRevealed: boolean) => {
-    const next = new Set(revealedIds);
-    if (isRevealed) {
-      next.add(game.id);
-    } else {
-      next.delete(game.id);
-    }
-    setRevealedIds(next);
-  };
-
-  const currentSheetGame = sheetTarget
+  const sheetGame = sheetTarget
     ? (games.find((game) => game.id === sheetTarget.game.id) ?? sheetTarget.game)
     : null;
-  const sheetHidesScores = currentSheetGame ? hidesScores(currentSheetGame) : hideScores;
-  const sheetGame =
-    currentSheetGame && sheetHidesScores ? withoutSpoilers(currentSheetGame) : currentSheetGame;
 
   const dateLabel = formatIsoDate(selectedDate, {
     weekday: "short",
@@ -308,19 +258,8 @@ export function SportsHubPage() {
   );
 
   const hasSchedule = scheduleQuery.data !== undefined;
-  // A retry clears the error while it runs; keep the notice up instead of flashing skeletons.
-  const isWaitingForSports =
-    !hasSchedule &&
-    (notReadyError !== null ||
-      isSportsNotReady(scheduleQuery.failureReason) ||
-      (scheduleQuery.isPending && scheduleQuery.errorUpdateCount > 0));
   const areScoresDelayed =
     hasSchedule && liveQuery.isError && visibleGames.some((game) => isGameInProgress(game, nowMs));
-
-  const handleRetry = () => {
-    void refetchSchedule();
-    void refetchCalendar();
-  };
 
   const textOptions: HubTextOptions = { nowMs, tz, today: isToday ? todayIso : undefined };
   const featured = sections?.featured ?? null;
@@ -378,7 +317,7 @@ export function SportsHubPage() {
           teamsPath={teamsPath}
           onManageTeams={() => setFollowsOpen(true)}
           hideScores={hideScores}
-          onHideScoresChange={handleHideScoresChange}
+          onHideScoresChange={changeHideScores}
         />
         <CalendarStrip
           days={calendarDays}
@@ -407,7 +346,7 @@ export function SportsHubPage() {
           ) : null}
         </div>
 
-        {isWaitingForSports ? (
+        {isWaitingForSports(scheduleQuery) ? (
           <BoardNotice
             icon={<Loader2 className="animate-spin motion-reduce:animate-none" />}
             title="Sports schedule is loading from the gateway"
@@ -443,8 +382,8 @@ export function SportsHubPage() {
                   teamChannels={hasTeamChannels}
                   textOptions={textOptions}
                   hideScores={hideScores}
-                  isRevealed={revealedIds.has(featured.game.id)}
-                  onRevealedChange={handleRevealedChange}
+                  isRevealed={isRevealed(featured.game)}
+                  onRevealedChange={changeRevealed}
                   onOpenGame={openGame}
                 />
               </div>
@@ -512,7 +451,9 @@ export function SportsHubPage() {
         tz={tz}
         game={sheetGame}
         nowMs={nowMs}
-        hideScores={sheetHidesScores}
+        hideScores={hideScores}
+        isRevealed={sheetGame ? isRevealed(sheetGame) : false}
+        onRevealedChange={changeRevealed}
         section={sheetTarget?.section}
       />
       <SportsFollowsModal

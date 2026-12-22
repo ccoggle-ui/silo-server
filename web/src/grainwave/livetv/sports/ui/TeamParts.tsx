@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import { Link } from "react-router";
 import { cn } from "@/lib/utils";
 import { getTeamMonogram } from "../../components/SportsTeamBadge";
 import { BOARD_CARD, logoSources, teamPaint, type BoardTeam, type TeamPaint } from "./boardPaint";
@@ -126,10 +128,21 @@ export interface TeamSlabProps {
   detail?: string | null;
   slant?: Slant;
   logoSize?: number;
+  /** Makes the block a link to this route. Not inside a button. */
+  to?: string | null;
+  onFollowLink?: () => void;
 }
 
 /** A team as a solid slanted block: logo, short name, and an optional detail line. */
-export function TeamSlab({ league, team, detail, slant = "end", logoSize = 56 }: TeamSlabProps) {
+export function TeamSlab({
+  league,
+  team,
+  detail,
+  slant = "end",
+  logoSize = 56,
+  to,
+  onFollowLink,
+}: TeamSlabProps) {
   const paint = teamPaint(league, team);
   return (
     <SlantBlock
@@ -148,7 +161,22 @@ export function TeamSlab({ league, team, detail, slant = "end", logoSize = 56 }:
       <TeamLogo team={team} size={logoSize} ground={paint.ground} />
       <span className="min-w-0">
         <span className="block text-2xl leading-[1.1] font-bold tracking-wide wrap-anywhere uppercase @[40rem]/score:text-xl @[40rem]/score:leading-[1.1] @[54rem]/score:text-[1.75rem] @[54rem]/score:leading-[1.1]">
-          {teamShortName(team)}
+          {to ? (
+            <Link
+              to={to}
+              onClick={onFollowLink}
+              // The link covers the whole block; the outline has the color of the text on it.
+              className="block outline-current after:absolute after:inset-0 hover:underline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-solid"
+            >
+              {teamShortName(team)}
+              <ChevronRight
+                className="ms-1 inline size-5 align-[-0.1em] rtl:rotate-180"
+                aria-hidden="true"
+              />
+            </Link>
+          ) : (
+            teamShortName(team)
+          )}
         </span>
         {detail ? <span className="block text-base leading-snug">{detail}</span> : null}
       </span>

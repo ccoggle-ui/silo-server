@@ -1,195 +1,453 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
-/* eslint-disable react-refresh/only-export-components -- the sheet and the game status helpers the Sports Hub page shares with it */
-import { useRef, type CSSProperties } from "react";
-import { useNavigate } from "react-router";
-import {
-  Bell,
-  BellRing,
-  Check,
-  ChevronDown,
-  Loader2,
-  MapPin,
-  Play,
-  Plus,
-  RefreshCw,
-  Tv,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { ChevronDown, MapPin, RefreshCw } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { GatewayProblemError } from "../api/gatewayClient";
 import {
-  useLiveTvReminders,
+  useLiveTvAccess,
   useSportsGameDetail,
   useSportsGameEnrichment,
-  useToggleLiveTvReminder,
+  useSportsTeams,
 } from "../api/queries";
 import type {
   OddsLineDto,
   ScheduleGameDto,
+  SportsBroadcastDto,
   SportsGameChannelDto,
   SportsInjuryTeamDto,
+  SportsTeamDto,
 } from "../api/types";
-import { parseSportsChannelId } from "../player/recordingPlayback";
+import { gameTeamPath } from "../sports/hub/followedTeams";
+import { RemindButton } from "../sports/hub/RemindButton";
+import { localDayOf } from "../sports/hubSections";
+import { isScoreHidden } from "../sports/spoiler";
 import {
-  findTeamFollow,
-  followKey,
-  hasScore,
-  leagueLabel,
-  showErrorToast,
-  SportsTeamBadge,
-  teamAccent,
-  TeamScore,
-  useTeamFollows,
-  type SportsTeam,
-} from "./SportsTeamBadge";
+  channelKind,
+  channelStationLabel,
+  groupChannelsByKind,
+  isExpectedChannel,
+  rankChannelsByTuneOrder,
+  tuneOrder,
+  type SportsTuneTarget,
+} from "../sports/tuneOrder";
+import { BOARD_FOCUS_INSET } from "../sports/ui/boardClasses";
+import { BoardButton, BoardDialogHeader, BoardNote, BoardSection } from "../sports/ui/BoardKit";
+import { BOARD_NEUTRAL, channelTag, teamPaint } from "../sports/ui/boardPaint";
+import { ChannelSection, type ChannelItem } from "../sports/ui/ChannelSection";
+import { FollowButton } from "../sports/ui/FollowButton";
+import {
+  canRemind,
+  formatDateTime,
+  formatStart,
+  matchupTitle,
+  teamCode,
+  teamShortName,
+} from "../sports/ui/gameText";
+import { RevealRow } from "../sports/ui/RevealRow";
+import { Scoreboard } from "../sports/ui/Scoreboard";
+import { useFollowToggle } from "../sports/ui/useFollowToggle";
 import { useReturnFocus } from "./useReturnFocus";
 
-const ASSUMED_GAME_LENGTH_MS = 4 * 60 * 60_000;
+const NO_TEAMS: SportsTeamDto[] = [];
 
-export type GamePhase = "live" | "upcoming" | "final";
-
-/** Places a game on the board. Events without a scoreboard ("unknown") go by the clock. */
-export function gamePhase(game: ScheduleGameDto, nowMs: number): GamePhase {
-  switch (game.state) {
-    case "in":
-      return "live";
-    case "post":
-    case "postponed":
-    case "canceled":
-      return "final";
-    case "pre":
-    case "delayed":
-      return "upcoming";
-  }
-  const startMs = Date.parse(game.startUtc);
-  if (startMs > nowMs) {
-    return "upcoming";
-  }
-  const endMs = game.endUtc ? Date.parse(game.endUtc) : startMs + ASSUMED_GAME_LENGTH_MS;
-  return game.onNow || endMs > nowMs ? "live" : "final";
+export interface SportsGameDetailSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  baseUrl: string | null;
+  tz: string;
+  /** The board's live-merged copy, shown at once while channels and enrichment load. */
+  game: ScheduleGameDto | null;
+  nowMs: number;
+  /** The viewer's setting. `isRevealed` lifts it for this game. */
+  hideScores: boolean;
+  isRevealed: boolean;
+  onRevealedChange: (game: ScheduleGameDto, isRevealed: boolean) => void;
+  /** Where the sheet opens: the scoreboard, or straight at the channel list. */
+  section?: "overview" | "channels";
 }
 
-const formatters = new Map<string, Intl.DateTimeFormat>();
+export function SportsGameDetailSheet({
+  open,
+  onOpenChange,
+  game,
+  section = "overview",
+  ...details
+}: SportsGameDetailSheetProps) {
+  const returnFocus = useReturnFocus();
+  const channelsRef = useRef<HTMLDivElement>(null);
 
-function formatIn(iso: string, tz: string, style: "time" | "dayTime"): string {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) {
-    return "Time TBD";
-  }
-  const key = `${tz}|${style}`;
-  let formatter = formatters.get(key);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat(undefined, {
-      timeZone: tz,
-      hour: "numeric",
-      minute: "2-digit",
-      ...(style === "dayTime" ? { weekday: "short", month: "short", day: "numeric" } : {}),
-    });
-    formatters.set(key, formatter);
-  }
-  return formatter.format(ms);
-}
-
-export function formatGameTime(iso: string, tz: string): string {
-  return formatIn(iso, tz, "time");
-}
-
-export function formatGameDayTime(iso: string, tz: string): string {
-  return formatIn(iso, tz, "dayTime");
-}
-
-/** Clock, start time, or result label. Finals drop "OT"-style detail while scores are hidden. */
-export function gameStatusLabel(
-  game: ScheduleGameDto,
-  phase: GamePhase,
-  tz: string,
-  hideScores: boolean,
-): string {
-  if (phase === "live") {
-    return game.state === "in" ? game.detail || "In progress" : "On now";
-  }
-  if (phase === "upcoming") {
-    return game.state === "delayed" ? "Delayed" : formatGameTime(game.startUtc, tz);
-  }
-  switch (game.state) {
-    case "postponed":
-      return "Postponed";
-    case "canceled":
-      return "Canceled";
-    case "post":
-      return hideScores ? "Final" : game.detail || "Final";
-    default:
-      return "Ended";
-  }
-}
-
-/** True for the side that is behind, or that lost. */
-export function isTrailing(
-  team: SportsTeam | undefined,
-  opponent: SportsTeam | undefined,
-  hideScores: boolean,
-): boolean {
-  if (hideScores || !team || !opponent) {
-    return false;
-  }
-  if (team.winner || opponent.winner) {
-    return Boolean(opponent.winner);
-  }
-  return hasScore(team) && hasScore(opponent) && Number(team.score) < Number(opponent.score);
-}
-
-export function LiveDot({ className }: { className?: string }) {
   return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "bg-destructive size-2 shrink-0 animate-pulse rounded-full motion-reduce:animate-none",
-        className,
-      )}
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        {...returnFocus}
+        side="right"
+        showCloseButton={false}
+        className="sports-board w-full gap-0 p-0 sm:max-w-xl"
+        onOpenAutoFocus={(event) => {
+          returnFocus.onOpenAutoFocus();
+          if (section === "channels" && channelsRef.current) {
+            event.preventDefault();
+            channelsRef.current.focus({ preventScroll: true });
+            channelsRef.current.scrollIntoView({ block: "start" });
+          }
+        }}
+      >
+        {game ? (
+          <SheetBody
+            key={game.id}
+            {...details}
+            game={game}
+            channelsRef={channelsRef}
+            onClose={() => onOpenChange(false)}
+          />
+        ) : null}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function SheetBody({
+  baseUrl,
+  tz,
+  game,
+  nowMs,
+  hideScores,
+  isRevealed,
+  onRevealedChange,
+  channelsRef,
+  onClose,
+}: Omit<SportsGameDetailSheetProps, "open" | "onOpenChange" | "game" | "section"> & {
+  game: ScheduleGameDto;
+  channelsRef: RefObject<HTMLDivElement | null>;
+  onClose: () => void;
+}) {
+  const { me } = useLiveTvAccess();
+  const hasTeamPages = Boolean(me?.features?.includes("sports.teams"));
+  const hasTeamChannels = Boolean(me?.features?.includes("sports.teamChannels"));
+  const detailQuery = useSportsGameDetail(baseUrl, game.id, tz);
+  const enrichmentQuery = useSportsGameEnrichment(baseUrl, game.id);
+  const teamsQuery = useSportsTeams(baseUrl, hasTeamPages);
+  const follows = useFollowToggle(baseUrl);
+
+  const catalogue = useMemo(
+    () =>
+      hasTeamPages
+        ? (teamsQuery.data?.leagues.flatMap((league) => league.teams) ?? NO_TEAMS)
+        : NO_TEAMS,
+    [hasTeamPages, teamsQuery.data],
+  );
+  const detail = detailQuery.data;
+  const channels = detail?.channels;
+  const tuneTargets = useMemo(
+    () => tuneOrder(channels ?? [], hasTeamChannels),
+    [channels, hasTeamChannels],
+  );
+  const today = localDayOf(nowMs, tz);
+  const venue = [detail?.venue?.name, detail?.venue?.city]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(", ");
+
+  const enrichment = enrichmentQuery.data;
+  const line =
+    (enrichment?.odds.state === "ok" ? enrichment.odds.line : undefined) ??
+    detail?.game.odds ??
+    game.odds;
+  // Odds from after the start tell who is ahead.
+  const odds =
+    line &&
+    isScoreHidden(game.state, hideScores && !isRevealed) &&
+    !(Date.parse(line.asOfUtc) <= Date.parse(game.startUtc))
+      ? undefined
+      : line;
+  const injuredTeams =
+    enrichment?.injuries.state === "ok"
+      ? enrichment.injuries.teams.filter((team) => team.entries.length > 0)
+      : [];
+  const teams = [game.away, game.home].filter((team) => team !== undefined);
+
+  // The sheet opened at its channel list before there was one to scroll to.
+  const isLoadingChannels = detailQuery.isLoading;
+  useEffect(() => {
+    const list = channelsRef.current;
+    if (!isLoadingChannels && list && document.activeElement === list) {
+      list.scrollIntoView({ block: "start" });
+    }
+  }, [channelsRef, isLoadingChannels]);
+
+  return (
+    <>
+      <BoardDialogHeader>
+        <SheetTitle className="text-xl leading-tight font-bold tracking-wide uppercase">
+          {matchupTitle(game, true)}
+        </SheetTitle>
+      </BoardDialogHeader>
+      <div className="overlay-scroll min-h-0 flex-1 scroll-pt-14 overflow-y-auto overscroll-contain p-4 pb-8">
+        <div className="@container/sheet space-y-6">
+          <div className="space-y-2">
+            <div className="bg-(--board-panel)">
+              <Scoreboard
+                game={game}
+                hideScores={hideScores && !isRevealed}
+                nowMs={nowMs}
+                tz={tz}
+                today={today}
+                teamPath={(team) => gameTeamPath(game.league, team, catalogue)}
+                onFollowLink={onClose}
+              />
+              <SheetDescription className="flex flex-wrap gap-x-4 gap-y-1 px-3 py-2.5 text-base leading-snug">
+                <span>{formatDateTime(game.startUtc, tz)}</span>
+                {venue ? (
+                  <span className="flex min-w-0 items-start gap-1.5">
+                    <MapPin className="mt-1 size-4 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 wrap-anywhere">{venue}</span>
+                  </span>
+                ) : null}
+              </SheetDescription>
+            </div>
+            <RevealRow
+              game={game}
+              hideScores={hideScores}
+              isRevealed={isRevealed}
+              onRevealedChange={onRevealedChange}
+            />
+            {canRemind(game, nowMs) ? (
+              <RemindButton
+                baseUrl={baseUrl}
+                game={game}
+                channelId={channels ? (tuneTargets[0]?.streamId ?? null) : undefined}
+              />
+            ) : null}
+            {teams.length > 0 ? (
+              <div className="grid gap-2 @[22rem]/sheet:grid-cols-2">
+                {teams.map((team, index) => (
+                  <FollowButton
+                    key={index}
+                    {...follows.buttonProps(game.league, team)}
+                    variant="named"
+                    shownName={teamShortName(team)}
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div
+            ref={channelsRef}
+            role="region"
+            aria-label="Watch on"
+            tabIndex={-1}
+            className="space-y-6 outline-none"
+          >
+            {detailQuery.isLoading ? (
+              <div role="status" aria-label="Loading channels" className="space-y-2">
+                {[0, 1, 2].map((index) => (
+                  <Skeleton key={index} className="h-16 w-full rounded-none" />
+                ))}
+              </div>
+            ) : detailQuery.isError && !detail ? (
+              <BoardSection title="Channels">
+                <BoardNote>
+                  {detailQuery.error instanceof GatewayProblemError &&
+                  detailQuery.error.status === 404
+                    ? "This game is no longer on the schedule."
+                    : "Channels for this game could not be loaded."}
+                </BoardNote>
+                <BoardButton onClick={() => void detailQuery.refetch()}>
+                  <RefreshCw aria-hidden="true" />
+                  Retry
+                </BoardButton>
+              </BoardSection>
+            ) : channels && channels.length > 0 ? (
+              <GameChannels
+                game={game}
+                channels={channels}
+                tuneTargets={tuneTargets}
+                teamChannels={hasTeamChannels}
+                nowMs={nowMs}
+                tz={tz}
+                today={today}
+              />
+            ) : (
+              <BoardSection title="Channels">
+                <BoardNote>
+                  No channel found for this game yet.
+                  {game.availability === "pending"
+                    ? " Channels are matched closer to the start time."
+                    : null}
+                </BoardNote>
+              </BoardSection>
+            )}
+          </div>
+
+          {odds ? <OddsSection line={odds} game={game} tz={tz} /> : null}
+          <BroadcastsSection game={game} broadcasts={detail?.broadcasts ?? []} />
+          {injuredTeams.length > 0 ? <InjuriesSection game={game} teams={injuredTeams} /> : null}
+          {enrichmentQuery.isLoading && !odds ? (
+            <Skeleton aria-hidden="true" className="h-24 w-full rounded-none" />
+          ) : null}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The guide's title of a channel, unless it only repeats the channel or the game. */
+function programmeOf(channel: SportsGameChannelDto, game: ScheduleGameDto): string | null {
+  const title = channel.title.trim();
+  const known = [channel.name, game.title, matchupTitle(game), matchupTitle(game, true)];
+  return title && !known.some((text) => text.trim().toLowerCase() === title.toLowerCase())
+    ? title
+    : null;
+}
+
+function GameChannels({
+  game,
+  channels,
+  tuneTargets,
+  teamChannels,
+  nowMs,
+  tz,
+  today,
+}: {
+  game: ScheduleGameDto;
+  channels: readonly SportsGameChannelDto[];
+  tuneTargets: readonly SportsTuneTarget[];
+  teamChannels: boolean;
+  nowMs: number;
+  tz: string;
+  today: string;
+}) {
+  const groups = useMemo(() => {
+    const unique = [...new Map(channels.map((channel) => [channel.id, channel])).values()];
+    return groupChannelsByKind(rankChannelsByTuneOrder(unique, tuneTargets));
+  }, [channels, tuneTargets]);
+  const streamIds = useMemo(
+    () => new Map(tuneTargets.map((target) => [target.channelId, target.streamId])),
+    [tuneTargets],
+  );
+
+  const toItem = (channel: SportsGameChannelDto): ChannelItem => {
+    const expected = isExpectedChannel(channel, teamChannels);
+    const startMs = channel.airStartUtc ? Date.parse(channel.airStartUtc) : NaN;
+    const name = channel.name.trim();
+    return {
+      channelId: channel.id,
+      streamId: streamIds.get(channel.id) ?? null,
+      watchTitle: game.title,
+      tuneTargets,
+      kind: channelKind(channel.source),
+      showKind: false,
+      name: name || channel.title,
+      number: channel.num,
+      station: channelStationLabel(channel),
+      expected,
+      airing: channel.onNow
+        ? // "On now" would promise what is only expected.
+          expected
+          ? null
+          : "On now"
+        : channel.airStartUtc && startMs > nowMs
+          ? `Starts ${formatStart(channel.airStartUtc, tz, localDayOf(startMs, tz) !== today)}`
+          : null,
+      programme: name ? programmeOf(channel, game) : null,
+      tag: channelTag(channel, game),
+    };
+  };
+
+  return groups.map((group) => (
+    <ChannelSection
+      key={group.kind}
+      title={group.label}
+      channels={group.channels.map(toItem)}
+      pinTitle
     />
-  );
+  ));
 }
 
-export function LivePill({ label = "Live" }: { label?: string }) {
+function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <span className="bg-destructive-fill text-destructive-foreground inline-flex shrink-0 items-center gap-1.5 rounded-sm px-2 py-0.5 text-xs font-bold tracking-widest uppercase">
-      <LiveDot className="bg-destructive-foreground size-1.5" />
-      {label}
-    </span>
+    <div className="flex flex-wrap gap-x-4 @[22rem]/sheet:flex-nowrap">
+      <dt className="text-muted-foreground w-32 shrink-0 tracking-wide wrap-anywhere uppercase">
+        {label}
+      </dt>
+      <dd className="min-w-0 wrap-anywhere">{children}</dd>
+    </div>
   );
 }
 
-export function LeaguePill({ game, className }: { game: ScheduleGameDto; className?: string }) {
-  return (
-    <span
-      className={cn(
-        "bg-foreground/12 text-foreground inline-flex shrink-0 items-center rounded-sm px-2 py-0.5 text-xs font-bold tracking-wider whitespace-nowrap uppercase",
-        className,
-      )}
-    >
-      {leagueLabel(game.league, game.leagueName)}
-    </span>
-  );
+const FACT_LIST = "bg-card space-y-1.5 px-4 py-3 text-base leading-snug";
+
+function signed(value: number): string {
+  return value > 0 ? `+${value}` : String(value);
 }
 
-function formatMoneyline(value: number | undefined): string | null {
-  return value === undefined ? null : value > 0 ? `+${value}` : String(value);
-}
-
-function channelSourceLabel(source: string): string {
-  switch (source.toLowerCase()) {
-    case "teamarr":
-      return "Teamarr";
-    case "linear":
-    case "guide":
-      return "Guide";
-    default:
-      return source;
+function OddsSection({ line, game, tz }: { line: OddsLineDto; game: ScheduleGameDto; tz: string }) {
+  const spread = line.details || (line.spread === undefined ? null : signed(line.spread));
+  const moneyline = [
+    { code: game.away ? teamCode(game.away) : "Away", value: line.awayMoneyline },
+    { code: game.home ? teamCode(game.home) : "Home", value: line.homeMoneyline },
+  ]
+    .flatMap(({ code, value }) => (value === undefined ? [] : [`${code} ${signed(value)}`]))
+    .join(" · ");
+  if (!spread && line.overUnder === undefined && !moneyline) {
+    return null;
   }
+  return (
+    <BoardSection title="Odds">
+      <div className={FACT_LIST}>
+        <dl className="space-y-1.5">
+          {spread ? <Fact label="Spread">{spread}</Fact> : null}
+          {line.overUnder !== undefined ? <Fact label="Over/under">{line.overUnder}</Fact> : null}
+          {moneyline ? <Fact label="Moneyline">{moneyline}</Fact> : null}
+        </dl>
+        <p className="text-muted-foreground text-sm">
+          {line.provider}, as of {formatDateTime(line.asOfUtc, tz)}
+        </p>
+      </div>
+    </BoardSection>
+  );
+}
+
+function marketLabel(market: string, game: ScheduleGameDto): string {
+  const key = market.trim().toLowerCase();
+  const side = key === "home" ? game.home : key === "away" ? game.away : undefined;
+  if (side) {
+    return teamShortName(side);
+  }
+  return key === "national" ? "National TV" : market.trim() || "TV";
+}
+
+function BroadcastsSection({
+  game,
+  broadcasts,
+}: {
+  game: ScheduleGameDto;
+  broadcasts: readonly SportsBroadcastDto[];
+}) {
+  const network = game.network?.trim();
+  const markets = broadcasts.filter(({ names }) => names.length > 0);
+  if (markets.length === 0 && !network) {
+    return null;
+  }
+  return (
+    <BoardSection title="Broadcasts">
+      <dl className={FACT_LIST}>
+        {markets.length > 0 ? (
+          markets.map(({ market, names }, index) => (
+            <Fact key={index} label={marketLabel(market, game)}>
+              {[...new Set(names)].join(", ")}
+            </Fact>
+          ))
+        ) : (
+          <Fact label="TV">{network}</Fact>
+        )}
+      </dl>
+    </BoardSection>
+  );
 }
 
 function formatReturnDate(raw: string): string {
@@ -205,562 +463,73 @@ function formatReturnDate(raw: string): string {
   });
 }
 
-const SECTION_HEADING =
-  "text-muted-foreground text-xs font-bold tracking-widest uppercase outline-none";
-
-interface TeamRowProps {
-  game: ScheduleGameDto;
-  team: SportsTeam;
-  opponent: SportsTeam | undefined;
-  showScore: boolean;
-  showRecord: boolean;
-  hideScores: boolean;
-  isFollowed: boolean;
-  isPending: boolean;
-  onToggleFollow: () => void;
-}
-
-function TeamRow({
-  game,
-  team,
-  opponent,
-  showScore,
-  showRecord,
-  hideScores,
-  isFollowed,
-  isPending,
-  onToggleFollow,
-}: TeamRowProps) {
+function InjuriesSection({ game, teams }: { game: ScheduleGameDto; teams: SportsInjuryTeamDto[] }) {
   return (
-    <div
-      className="bg-card relative flex items-center gap-3 overflow-hidden rounded-lg py-3 ps-5 pe-4"
-      style={{ "--team": teamAccent(game.league, team) } as CSSProperties}
-    >
-      <span aria-hidden="true" className="absolute inset-y-0 start-0 w-1.5 bg-(--team)" />
-      <SportsTeamBadge name={team.name} abbr={team.abbr} logo={team.logo} size="lg" />
-      <div className="min-w-0 flex-1">
-        <p className="text-foreground leading-tight font-bold wrap-anywhere">{team.name}</p>
-        {showRecord && team.record ? (
-          <p className="text-muted-foreground mt-0.5 text-xs tabular-nums">{team.record}</p>
-        ) : null}
-        <Button
-          type="button"
-          size="sm"
-          variant={isFollowed ? "secondary" : "outline"}
-          aria-pressed={isFollowed}
-          aria-label={`${isFollowed ? "Following" : "Follow"} ${team.name}`}
-          onClick={onToggleFollow}
-          className="mt-2"
-        >
-          {isPending ? (
-            <Loader2 className="animate-spin" aria-hidden="true" />
-          ) : isFollowed ? (
-            <Check aria-hidden="true" />
-          ) : (
-            <Plus aria-hidden="true" />
-          )}
-          {isFollowed ? "Following" : "Follow"}
-        </Button>
-      </div>
-      {showScore ? (
-        <TeamScore
-          team={team}
-          hidden={hideScores}
-          className={cn(
-            "text-4xl",
-            isTrailing(team, opponent, hideScores) && "text-muted-foreground",
-          )}
-        />
-      ) : null}
-    </div>
-  );
-}
-
-function ChannelRow({
-  channel,
-  onWatch,
-}: {
-  channel: SportsGameChannelDto;
-  onWatch: (channelId: number) => void;
-}) {
-  const channelId = parseSportsChannelId(channel.id);
-  const number = String(channel.num ?? "").trim();
-  const watchLabel = `Watch ${channel.name}`;
-
-  return (
-    <li className="bg-card flex items-center gap-3 rounded-lg px-3 py-3">
-      <div className="min-w-0 flex-1 space-y-1">
-        <p className="flex min-w-0 items-baseline gap-2">
-          {number ? (
-            <span className="text-muted-foreground shrink-0 text-sm font-semibold tabular-nums">
-              {number}
-            </span>
-          ) : null}
-          <span className="text-foreground truncate text-sm font-bold">{channel.name}</span>
-        </p>
-        {channel.title ? (
-          <p className="text-muted-foreground truncate text-xs">{channel.title}</p>
-        ) : null}
-        <p className="flex flex-wrap items-center gap-1.5">
-          {channel.onNow ? <LivePill label="On now" /> : null}
-          {channel.source ? (
-            <span className="bg-foreground/8 text-muted-foreground rounded-sm px-2 py-0.5 text-xs font-medium">
-              {channelSourceLabel(channel.source)}
-            </span>
-          ) : null}
-        </p>
-      </div>
-      {channelId === null ? (
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="secondary"
-                aria-disabled="true"
-                aria-label={watchLabel}
-                className="cursor-not-allowed opacity-50"
-              >
-                <Play className="fill-current" aria-hidden="true" />
-                Watch
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>This channel can&rsquo;t be opened in the web player.</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      ) : (
-        <Button type="button" aria-label={watchLabel} onClick={() => onWatch(channelId)}>
-          <Play className="fill-current" aria-hidden="true" />
-          Watch
-        </Button>
-      )}
-    </li>
-  );
-}
-
-function OddsSection({ line, game, tz }: { line: OddsLineDto; game: ScheduleGameDto; tz: string }) {
-  const spread =
-    line.details ||
-    (line.spread === undefined ? null : line.spread > 0 ? `+${line.spread}` : `${line.spread}`);
-  const stats = [
-    { label: "Spread", value: spread },
-    { label: "Over/under", value: line.overUnder === undefined ? null : String(line.overUnder) },
-    { label: `${game.away?.abbr ?? "Away"} to win`, value: formatMoneyline(line.awayMoneyline) },
-    { label: `${game.home?.abbr ?? "Home"} to win`, value: formatMoneyline(line.homeMoneyline) },
-  ].filter((stat) => stat.value !== null);
-  if (stats.length === 0) {
-    return null;
-  }
-
-  return (
-    <section aria-labelledby="sports-odds-heading" className="space-y-2.5">
-      <h3 id="sports-odds-heading" className={SECTION_HEADING}>
-        Odds
-      </h3>
-      <dl className="bg-card grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg px-4 py-3">
-        {stats.map((stat) => (
-          <div key={stat.label} className="min-w-0">
-            <dt className="text-muted-foreground text-xs">{stat.label}</dt>
-            <dd className="text-foreground font-bold wrap-anywhere tabular-nums">{stat.value}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="text-muted-foreground text-xs">
-        {line.provider}, as of {formatGameDayTime(line.asOfUtc, tz)}
-      </p>
-    </section>
-  );
-}
-
-function injuryTone(status: string): string {
-  const value = status.toLowerCase();
-  if (/^(out|injured|ir|suspen)/.test(value)) {
-    return "bg-destructive/15 text-destructive-label";
-  }
-  if (/doubtful|questionable|day-to-day|day to day|probable/.test(value)) {
-    return "bg-warning/15 text-warning-label";
-  }
-  return "bg-foreground/8 text-muted-foreground";
-}
-
-function InjuriesSection({ teams }: { teams: SportsInjuryTeamDto[] }) {
-  return (
-    <section aria-labelledby="sports-injuries-heading" className="space-y-2.5">
-      <h3 id="sports-injuries-heading" className={SECTION_HEADING}>
-        Injuries
-      </h3>
-      {teams.map((team) => (
-        <details key={team.espnId || team.name} className="group bg-card rounded-lg">
-          <summary className="focus-visible:ring-ring/50 flex cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-3 text-sm font-bold outline-none focus-visible:ring-[3px] [&::-webkit-details-marker]:hidden">
-            <span className="min-w-0 flex-1 truncate">{team.name}</span>
-            <span className="text-muted-foreground font-medium tabular-nums">
-              {team.entries.length}
-              <span className="sr-only"> injured</span>
-            </span>
-            <ChevronDown
-              className="text-muted-foreground size-4 shrink-0 transition-transform group-open:rotate-180"
-              aria-hidden="true"
-            />
-          </summary>
-          <ul className="divide-border/60 divide-y px-4 pb-2">
-            {team.entries.map((entry, index) => {
-              const note = [
-                entry.type,
-                entry.detail,
-                entry.returnDate ? `Est. return ${formatReturnDate(entry.returnDate)}` : null,
-              ].filter(Boolean);
-              return (
-                <li
-                  key={`${entry.name}-${index}`}
-                  className="flex items-start justify-between gap-3 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <p className="text-foreground text-sm font-medium">
-                      {entry.name}
-                      {entry.position ? (
-                        <span className="text-muted-foreground font-normal"> {entry.position}</span>
-                      ) : null}
-                    </p>
-                    {note.length > 0 ? (
-                      <p className="text-muted-foreground mt-0.5 text-xs">{note.join(", ")}</p>
-                    ) : null}
-                  </div>
-                  <span
-                    className={cn(
-                      "shrink-0 rounded-sm px-2 py-0.5 text-xs font-bold",
-                      injuryTone(entry.status),
-                    )}
-                  >
-                    {entry.status}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </details>
-      ))}
-    </section>
-  );
-}
-
-export interface SportsGameDetailSheetProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  baseUrl: string | null;
-  tz: string;
-  /** The board's live-merged copy, shown at once while channels and enrichment load. */
-  game: ScheduleGameDto | null;
-  nowMs: number;
-  hideScores: boolean;
-  /** Where the sheet opens: the scoreboard, or straight at the channel list. */
-  section?: "overview" | "channels";
-}
-
-export function SportsGameDetailSheet({
-  open,
-  onOpenChange,
-  baseUrl,
-  tz,
-  game,
-  nowMs,
-  hideScores,
-  section = "overview",
-}: SportsGameDetailSheetProps) {
-  const returnFocus = useReturnFocus();
-  const channelsHeadingRef = useRef<HTMLHeadingElement>(null);
-
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        {...returnFocus}
-        side="right"
-        className="w-full gap-0 p-0 sm:max-w-lg"
-        onOpenAutoFocus={(event) => {
-          returnFocus.onOpenAutoFocus();
-          if (section === "channels" && channelsHeadingRef.current) {
-            event.preventDefault();
-            channelsHeadingRef.current.focus({ preventScroll: true });
-            channelsHeadingRef.current.scrollIntoView({ block: "start" });
-          }
-        }}
-      >
-        {game ? (
-          <SheetBody
-            key={game.id}
-            baseUrl={baseUrl}
-            tz={tz}
-            game={game}
-            nowMs={nowMs}
-            hideScores={hideScores}
-            enabled={open}
-            channelsHeadingRef={channelsHeadingRef}
-            onClose={() => onOpenChange(false)}
-          />
-        ) : null}
-      </SheetContent>
-    </Sheet>
-  );
-}
-
-function SheetBody({
-  baseUrl,
-  tz,
-  game,
-  nowMs,
-  hideScores,
-  enabled,
-  channelsHeadingRef,
-  onClose,
-}: {
-  baseUrl: string | null;
-  tz: string;
-  game: ScheduleGameDto;
-  nowMs: number;
-  hideScores: boolean;
-  enabled: boolean;
-  channelsHeadingRef: React.RefObject<HTMLHeadingElement | null>;
-  onClose: () => void;
-}) {
-  const navigate = useNavigate();
-  const detailQuery = useSportsGameDetail(baseUrl, game.id, tz, enabled);
-  const enrichmentQuery = useSportsGameEnrichment(baseUrl, game.id, enabled);
-  const remindersQuery = useLiveTvReminders(baseUrl, enabled);
-  const toggleReminder = useToggleLiveTvReminder(baseUrl);
-  const { follows, isLoading, isError, pendingKey, followFor, toggleFollow } =
-    useTeamFollows(baseUrl);
-
-  const detail = detailQuery.data;
-  const phase = gamePhase(game, nowMs);
-  const statusLabel = gameStatusLabel(game, phase, tz, hideScores);
-  const showScore =
-    phase !== "upcoming" && Boolean(game.away && game.home) && hasScore(game.away ?? game.home);
-
-  const channels = [...(detail?.channels ?? [])].sort(
-    (a, b) => Number(b.onNow) - Number(a.onNow) || a.idx - b.idx,
-  );
-  const broadcasts = detail?.broadcasts ?? [];
-  const networks = [...new Set(broadcasts.flatMap((broadcast) => broadcast.names))];
-  if (networks.length === 0 && game.network) {
-    networks.push(game.network);
-  }
-
-  const reminderChannelId =
-    channels.map((channel) => parseSportsChannelId(channel.id)).find((id) => id !== null) ?? null;
-  const hasReminder = (remindersQuery.data?.reminders ?? []).some(
-    (reminder) => reminder.kind === "game" && reminder.refId === game.id,
-  );
-  // The gateway rejects a reminder without a channel, but an existing one can always be removed.
-  const reminderNeedsChannel = !hasReminder && reminderChannelId === null;
-
-  const enrichment = enrichmentQuery.data;
-  const odds =
-    (enrichment?.odds.state === "ok" ? enrichment.odds.line : undefined) ??
-    detail?.game.odds ??
-    game.odds;
-  const injuredTeams =
-    enrichment?.injuries.state === "ok"
-      ? enrichment.injuries.teams.filter((team) => team.entries.length > 0)
-      : [];
-
-  const venue = [detail?.venue?.name, detail?.venue?.city].filter(Boolean).join(", ");
-
-  const handleWatch = (channelId: number) => {
-    onClose();
-    void navigate(`/tv/watch/${channelId}`);
-  };
-
-  const handleToggleReminder = () => {
-    toggleReminder.mutate(
-      {
-        kind: "game",
-        refId: game.id,
-        channelId: reminderChannelId === null ? "" : String(reminderChannelId),
-        startUtc: game.startUtc,
-        title: game.title,
-      },
-      {
-        onError: (error) =>
-          showErrorToast(
-            error instanceof GatewayProblemError && error.status === 412
-              ? "Your reminders were just changed somewhere else. Try again."
-              : `Unable to update the reminder. ${error.message}`,
-          ),
-      },
-    );
-  };
-
-  const teams = [
-    { team: game.away, opponent: game.home },
-    { team: game.home, opponent: game.away },
-  ];
-
-  return (
-    <div className="flex-1 space-y-6 overflow-y-auto overscroll-contain px-5 pt-5 pb-8">
-      <header className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2 pe-8">
-          <LeaguePill game={game} />
-          {phase === "live" ? <LivePill label={game.state === "in" ? "Live" : "On now"} /> : null}
-          {phase !== "live" || game.state === "in" ? (
-            <span className="text-foreground text-sm font-bold tabular-nums">{statusLabel}</span>
-          ) : null}
-        </div>
-
-        <SheetTitle className={cn("text-lg leading-snug", game.away && game.home && "sr-only")}>
-          {game.title}
-        </SheetTitle>
-
-        {game.away || game.home ? (
-          <div className="space-y-2">
-            {teams.map(({ team, opponent }, index) => {
-              if (!team) {
-                return null;
-              }
-              const follow = followFor(game.league, team);
-              return (
-                <TeamRow
-                  key={index}
-                  game={game}
-                  team={team}
-                  opponent={opponent}
-                  showScore={showScore}
-                  // A finished game's record already counts its result.
-                  showRecord={!(phase === "final" && hideScores)}
-                  hideScores={hideScores}
-                  isFollowed={Boolean(findTeamFollow(follows, game.league, team))}
-                  isPending={pendingKey === followKey(follow)}
-                  onToggleFollow={() => {
-                    // Until follows load, a toggle could remove a team the button shows as new.
-                    if (!isLoading && !isError) {
-                      toggleFollow(follow);
-                    } else if (isError) {
-                      showErrorToast("Your teams could not be loaded. Try again in a moment.");
-                    }
-                  }}
-                />
-              );
-            })}
-          </div>
-        ) : null}
-
-        <SheetDescription className="flex flex-col gap-1">
-          <span className="tabular-nums">{formatGameDayTime(game.startUtc, tz)}</span>
-          {venue ? (
-            <span className="flex items-start gap-1.5">
-              <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              {venue}
-            </span>
-          ) : null}
-        </SheetDescription>
-
-        {game.state === "pre" ? (
-          <div className="space-y-1.5">
-            <Button
-              type="button"
-              variant={hasReminder ? "secondary" : "outline"}
-              className="w-full"
-              aria-pressed={hasReminder}
-              disabled={!remindersQuery.data || detailQuery.isLoading || reminderNeedsChannel}
-              onClick={() => {
-                if (!toggleReminder.isPending) {
-                  handleToggleReminder();
-                }
-              }}
-            >
-              {toggleReminder.isPending ? (
-                <Loader2 className="animate-spin" aria-hidden="true" />
-              ) : hasReminder ? (
-                <BellRing aria-hidden="true" />
-              ) : (
-                <Bell aria-hidden="true" />
+    <BoardSection title="Injuries">
+      {teams.map((report) => {
+        const team = [game.away, game.home].find(
+          (side) => side?.espnId && side.espnId === report.espnId,
+        );
+        const color = team ? teamPaint(game.league, team).slab : BOARD_NEUTRAL;
+        return (
+          <details
+            key={report.espnId || report.name}
+            style={{ borderColor: color }}
+            className="group bg-card border-t-4"
+          >
+            <summary
+              className={cn(
+                "hover:bg-accent flex min-h-11 cursor-pointer list-none items-center gap-3 px-4 py-2 text-lg leading-tight font-bold transition-colors [&::-webkit-details-marker]:hidden",
+                BOARD_FOCUS_INSET,
               )}
-              {hasReminder ? "Reminder set" : "Remind me"}
-            </Button>
-            {detail && reminderNeedsChannel ? (
-              <p className="text-muted-foreground text-xs">
-                Reminders open once a Live TV channel is matched to this game.
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-      </header>
-
-      <section aria-labelledby="sports-channels-heading" className="space-y-2.5">
-        <h3
-          id="sports-channels-heading"
-          ref={channelsHeadingRef}
-          tabIndex={-1}
-          className={cn(SECTION_HEADING, "scroll-mt-5")}
-        >
-          Watch on
-        </h3>
-        {detailQuery.isLoading ? (
-          <div aria-busy="true" aria-label="Loading channels" className="space-y-2">
-            <Skeleton className="h-20 w-full rounded-lg" />
-            <Skeleton className="h-20 w-full rounded-lg" />
-          </div>
-        ) : detailQuery.isError && !detail ? (
-          <div className="bg-card space-y-3 rounded-lg p-4">
-            <p className="text-foreground text-sm">
-              {detailQuery.error instanceof GatewayProblemError && detailQuery.error.status === 404
-                ? "This game is no longer on the schedule."
-                : "Channels for this game could not be loaded."}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void detailQuery.refetch()}
             >
-              <RefreshCw aria-hidden="true" />
-              Retry
-            </Button>
-          </div>
-        ) : channels.length > 0 ? (
-          <ul className="space-y-2">
-            {channels.map((channel) => (
-              <ChannelRow
-                key={`${channel.idx}-${channel.id}`}
-                channel={channel}
-                onWatch={handleWatch}
+              <span className="min-w-0 flex-1 tracking-wide wrap-anywhere uppercase">
+                {team ? teamShortName(team) : report.name}
+              </span>
+              <span className="text-muted-foreground">
+                {report.entries.length}
+                <span className="sr-only"> injured</span>
+              </span>
+              <ChevronDown
+                className="size-5 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+                aria-hidden="true"
               />
-            ))}
-          </ul>
-        ) : (
-          <div className="bg-card space-y-3 rounded-lg p-4">
-            <div className="flex items-start gap-3">
-              <Tv className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <div className="space-y-1 text-sm">
-                <p className="text-foreground">No mapped Live TV channel found yet for this game</p>
-                {game.availability === "pending" ? (
-                  <p className="text-muted-foreground">
-                    Channels are matched closer to the start time.
-                  </p>
-                ) : null}
-              </div>
-            </div>
-            {networks.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-muted-foreground text-xs">Airing on</span>
-                {networks.map((network) => (
-                  <span
-                    key={network}
-                    className="bg-foreground/12 text-foreground rounded-sm px-2 py-0.5 text-xs font-bold"
+            </summary>
+            <ul className="divide-border divide-y px-4 pb-2">
+              {report.entries.map((entry, index) => {
+                const note = [
+                  entry.type,
+                  entry.detail,
+                  entry.returnDate ? `Est. return ${formatReturnDate(entry.returnDate)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <li
+                    key={`${entry.name}-${index}`}
+                    className="flex flex-wrap items-start justify-between gap-x-3 py-2.5"
                   >
-                    {network}
-                  </span>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        )}
-      </section>
-
-      {odds ? <OddsSection line={odds} game={game} tz={tz} /> : null}
-      {injuredTeams.length > 0 ? <InjuriesSection teams={injuredTeams} /> : null}
-      {enrichmentQuery.isLoading && !odds ? (
-        <Skeleton aria-hidden="true" className="h-24 w-full rounded-lg" />
-      ) : null}
-    </div>
+                    <div className="min-w-0 flex-[1_1_12rem]">
+                      <p className="text-base leading-snug wrap-anywhere">
+                        {[entry.name, entry.position].filter(Boolean).join(" · ")}
+                      </p>
+                      {note ? (
+                        <p className="text-muted-foreground text-sm leading-snug wrap-anywhere">
+                          {note}
+                        </p>
+                      ) : null}
+                    </div>
+                    <span className="text-muted-foreground text-base leading-snug tracking-wide uppercase">
+                      {entry.status}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        );
+      })}
+    </BoardSection>
   );
 }
 

@@ -69,7 +69,10 @@
     --accent-foreground: #ffffff;
     /* At least 7:1 on every surface above. Never use it on a team slab. */
     --muted-foreground: #b9bec7;
+    --popover: #242c3a;
+    --popover-foreground: #ffffff;
     --border: rgb(255 255 255 / 0.14);
+    --input: #7d8798;
     --ring: #ffffff;
 
     /* The scoreboard, darker than the page. */
@@ -82,6 +85,7 @@
     /* Blocks lean toward the next one; "start" is the mirrored half of a scoreboard. */
     --board-slant-end: polygon(0 0, 100% 0, calc(100% - 0.875rem) 100%, 0 100%);
     --board-slant-start: polygon(0.875rem 0, 100% 0, 100% 100%, 0 100%);
+    --board-slant-band: polygon(0.875rem 0, 100% 0, calc(100% - 0.875rem) 100%, 0 100%);
 
     color-scheme: dark;
     color: var(--foreground);
@@ -99,6 +103,7 @@
   [dir="rtl"] .sports-board {
     --board-slant-end: polygon(0 0, 100% 0, 100% 100%, 0.875rem 100%);
     --board-slant-start: polygon(0 0, calc(100% - 0.875rem) 0, 100% 100%, 0 100%);
+    --board-slant-band: polygon(0 0, calc(100% - 0.875rem) 0, 100% 100%, 0.875rem 100%);
   }
 
   .board-pulse {
@@ -123,7 +128,7 @@
   .sports-board :is(a, button) {
     border: 1px solid ButtonBorder;
   }
-  .sports-board [aria-pressed="true"] {
+  .sports-board :is([aria-pressed="true"], [aria-selected="true"]) {
     background-color: Highlight;
     color: HighlightText;
     forced-color-adjust: none;

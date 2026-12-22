@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ScheduleTeamDto, SportsTeamDto } from "../../api/types";
 import { findTeamFollow, leagueLabel } from "../../components/SportsTeamBadge";
-import type { FollowedTeamTile } from "../hubSections";
+import { findCatalogueTeamFollow, type FollowedTeamTile } from "../hubSections";
 import { teamShortName } from "../ui/gameText";
 
 export interface FollowedSide {
@@ -30,6 +30,22 @@ export function followedTeamName({ follow, team }: FollowedTeamTile): string {
     : follow.teamKey.replace(/[-_]+/g, " ");
 }
 
+/** The address of a catalogue team's page. */
+export function sportsTeamPath(team: Pick<SportsTeamDto, "league" | "id">): string {
+  return `/tv/sports/teams/${encodeURIComponent(team.league)}/${encodeURIComponent(team.id)}`;
+}
+
+/** The address of the page of a team in a game, or null when the catalogue does not have it. */
+export function gameTeamPath(
+  league: string,
+  team: ScheduleTeamDto,
+  catalogue: readonly SportsTeamDto[],
+): string | null {
+  const own = [{ league, teamKey: team.espnId || team.name }];
+  const entry = catalogue.find((item) => findCatalogueTeamFollow(own, item));
+  return entry ? sportsTeamPath(entry) : null;
+}
+
 /** The address of a tile's team page, or null when the catalogue does not have the team. */
 export function teamPagePath(
   { team }: FollowedTeamTile,
@@ -40,7 +56,5 @@ export function teamPagePath(
         (item) => item.id === team.id && item.league.toLowerCase() === team.league.toLowerCase(),
       )
     : undefined;
-  return entry
-    ? `/tv/sports/teams/${encodeURIComponent(entry.league)}/${encodeURIComponent(entry.id)}`
-    : null;
+  return entry ? sportsTeamPath(entry) : null;
 }

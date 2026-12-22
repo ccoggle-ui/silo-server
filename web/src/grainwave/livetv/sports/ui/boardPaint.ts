@@ -44,6 +44,14 @@ export function teamPaint(league: string, team: BoardTeam | null | undefined): T
   return { slab, ground, onGround: textOn(ground) };
 }
 
+/** The team's second color, for a band next to its slab, or null when it has only one. */
+export function teamBand(team: BoardTeam, paint: TeamPaint): string | null {
+  const colors = [team.color, team.altColor].map((color) =>
+    accent(color, null, BOARD_CARD, paint.slab).toLowerCase(),
+  );
+  return colors.find((color) => color !== paint.slab.toLowerCase()) ?? null;
+}
+
 const SMALL_LOGO_MAX_PX = 64;
 const LARGE_LOGO_PX = 160;
 const SIZED_LOGO_PREFIX = "https://a.espncdn.com/combiner/i?";

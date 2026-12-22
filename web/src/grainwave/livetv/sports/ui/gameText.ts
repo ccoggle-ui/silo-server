@@ -43,6 +43,28 @@ export function formatStart(iso: string, tz: string, withDay = false): string {
   return formatter.format(ms);
 }
 
+/** "Mon, Dec 21, 7:00 PM". */
+export function formatDateTime(iso: string, tz: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) {
+    return "Time TBD";
+  }
+  const key = `${tz}|date`;
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(undefined, {
+      timeZone: tz,
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    formatters.set(key, formatter);
+  }
+  return formatter.format(ms);
+}
+
 /** The short name for the screen, such as "Patriots". */
 export function teamShortName(team: BoardTeam): string {
   return compactName(team) || team.abbr.trim();

@@ -17,13 +17,18 @@ import { Score, TeamSlab } from "./TeamParts";
 
 export interface ScoreboardProps extends GameTextOptions {
   game: ScheduleGameDto;
+  /** The route of a team's page, or null. Leave it out when the scoreboard is inside a button. */
+  teamPath?: (team: ScheduleTeamDto) => string | null;
+  onFollowLink?: () => void;
 }
 
 /**
  * The big scoreboard: slanted team blocks around the clock, stacked when narrow. It is only spans
  * and leaves hidden scores out, so it can sit inside a button named with `describeGame`.
  */
-export function Scoreboard({ game, ...options }: ScoreboardProps) {
+export function Scoreboard({ game, teamPath, onFollowLink, ...options }: ScoreboardProps) {
+  const { hideScores } = options;
+  const side = { game, hideScores, teamPath, onFollowLink };
   if (!game.away || !game.home) {
     return (
       <span className="block w-full bg-(--board-panel) text-start">
@@ -37,13 +42,13 @@ export function Scoreboard({ game, ...options }: ScoreboardProps) {
   return (
     <span className="@container/score block w-full bg-(--board-panel) text-start">
       <span className="grid grid-cols-1 gap-y-0.5 @[40rem]/score:min-h-32 @[40rem]/score:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-        <Side game={game} side="away" team={game.away} hideScores={options.hideScores} />
+        <Side {...side} side="away" team={game.away} />
         <Status
           game={game}
           {...options}
           className="order-first @[40rem]/score:order-none @[40rem]/score:w-36 @[40rem]/score:flex-col @[40rem]/score:flex-nowrap @[40rem]/score:justify-center @[40rem]/score:text-center @[54rem]/score:w-44"
         />
-        <Side game={game} side="home" team={game.home} hideScores={options.hideScores} />
+        <Side {...side} side="home" team={game.home} />
       </span>
     </span>
   );
@@ -54,11 +59,11 @@ function Side({
   side,
   team,
   hideScores,
-}: {
-  game: ScheduleGameDto;
+  teamPath,
+  onFollowLink,
+}: Pick<ScoreboardProps, "game" | "hideScores" | "teamPath" | "onFollowLink"> & {
   side: "away" | "home";
   team: ScheduleTeamDto;
-  hideScores: boolean;
 }) {
   return (
     <span className={cn("flex min-w-0", side === "home" && "@[40rem]/score:flex-row-reverse")}>
@@ -67,6 +72,8 @@ function Side({
         team={team}
         detail={visibleRecord(team, hideScores)}
         slant={side === "home" ? "scoreboard-home" : "end"}
+        to={teamPath?.(team)}
+        onFollowLink={onFollowLink}
       />
       <Score
         value={shownScore(game, team, hideScores)}
@@ -81,7 +88,8 @@ function Status({
   game,
   className,
   ...options
-}: ScoreboardProps & {
+}: GameTextOptions & {
+  game: ScheduleGameDto;
   className?: string;
 }) {
   const isLive = isGameInProgress(game, options.nowMs);
