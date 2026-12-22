@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { useLiveTvAccess, useLiveTvChannels, useLiveTvReminders } from "../api/queries";
 import type { UserReminderDto } from "../api/types";
 import { parseSportsChannelId } from "../player/recordingPlayback";
+import { FollowReminderSyncHost } from "./FollowReminderSyncHost";
 import { classifyReminderTiming, findDueReminders, reminderKey } from "./reminderNotifier";
 
 const DUE_CHECK_INTERVAL_MS = 15_000;
@@ -35,7 +36,7 @@ export function ReminderToastHost() {
   const navigate = useNavigate();
   const auth = useOptionalAuth();
   const { profile } = useCurrentProfile();
-  const { allowed, baseUrl } = useLiveTvAccess();
+  const { allowed, baseUrl, me } = useLiveTvAccess();
   const { data, refetch } = useLiveTvReminders(baseUrl, allowed);
   const container = useToastContainer();
 
@@ -84,72 +85,87 @@ export function ReminderToastHost() {
     setHandledKeys((prev) => new Set(prev).add(reminderKey(reminder)));
   };
 
-  return createPortal(
-    <div
-      role="region"
-      aria-label="Program reminders"
-      aria-live="polite"
-      // The padding leaves room for the card shadows, which the scroll box would otherwise clip.
-      className="pointer-events-none fixed inset-x-0 bottom-(--playback-bar-clearance,0px) z-[60] ms-auto flex max-h-dvh max-w-[26rem] flex-col gap-2.5 overflow-y-auto p-4 pt-12 sm:max-w-[28rem] sm:ps-12"
-    >
-      {due.map((reminder) => {
-        const channelId = parseSportsChannelId(reminder.channelId);
-        const channel = channelsQuery.data?.channels.find((item) => item.id === channelId);
-        const isLive = classifyReminderTiming(reminder.startUtc, nowMs) === "live_now";
-        return (
-          <div
-            key={reminderKey(reminder)}
-            className="border-border bg-popover text-popover-foreground ring-foreground/15 animate-in fade-in-0 slide-in-from-bottom-2 pointer-events-auto rounded-xl border p-4 shadow-2xl ring-1 motion-reduce:animate-none"
-          >
-            <div className="flex items-start gap-3">
-              <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-full">
-                <Bell className="size-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p
-                  className={cn(
-                    "text-xs font-semibold",
-                    isLive ? "text-destructive-label" : "text-warning-label",
-                  )}
-                >
-                  {isLive ? "Live Now" : "Starting Soon"}
-                </p>
-                <p className="mt-0.5 line-clamp-2 text-sm font-semibold wrap-anywhere">
-                  {reminder.title}
-                </p>
-                {channel ? (
-                  <p className="text-muted-foreground mt-0.5 truncate text-xs">{channel.name}</p>
-                ) : null}
+  return (
+    <>
+      <FollowReminderSyncHost
+        allowed={allowed}
+        baseUrl={baseUrl}
+        userId={auth?.user?.id ?? null}
+        profileId={profile?.id ?? null}
+        features={me?.features}
+      />
+      {createPortal(
+        <div
+          role="region"
+          aria-label="Program reminders"
+          aria-live="polite"
+          // The padding leaves room for the card shadows, which the scroll box would otherwise clip.
+          className="pointer-events-none fixed inset-x-0 bottom-(--playback-bar-clearance,0px) z-[60] ms-auto flex max-h-dvh max-w-[26rem] flex-col gap-2.5 overflow-y-auto p-4 pt-12 sm:max-w-[28rem] sm:ps-12"
+        >
+          {due.map((reminder) => {
+            const channelId = parseSportsChannelId(reminder.channelId);
+            const channel = channelsQuery.data?.channels.find((item) => item.id === channelId);
+            const isLive = classifyReminderTiming(reminder.startUtc, nowMs) === "live_now";
+            return (
+              <div
+                key={reminderKey(reminder)}
+                className="border-border bg-popover text-popover-foreground ring-foreground/15 animate-in fade-in-0 slide-in-from-bottom-2 pointer-events-auto rounded-xl border p-4 shadow-2xl ring-1 motion-reduce:animate-none"
+              >
+                <div className="flex items-start gap-3">
+                  <span className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-full">
+                    <Bell className="size-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={cn(
+                        "text-xs font-semibold",
+                        isLive ? "text-destructive-label" : "text-warning-label",
+                      )}
+                    >
+                      {isLive ? "Live Now" : "Starting Soon"}
+                    </p>
+                    <p className="mt-0.5 line-clamp-2 text-sm font-semibold wrap-anywhere">
+                      {reminder.title}
+                    </p>
+                    {channel ? (
+                      <p className="text-muted-foreground mt-0.5 truncate text-xs">
+                        {channel.name}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="mt-3 flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Dismiss reminder for ${reminder.title}`}
+                    onClick={() => dismiss(reminder)}
+                  >
+                    Dismiss
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    aria-label={`Watch Now: ${reminder.title}`}
+                    onClick={() => {
+                      dismiss(reminder);
+                      void navigate(
+                        channelId === null ? "/tv/reminders" : `/tv/watch/${channelId}`,
+                      );
+                    }}
+                  >
+                    <Play className="size-3.5 fill-current" aria-hidden="true" />
+                    Watch Now
+                  </Button>
+                </div>
               </div>
-            </div>
-            <div className="mt-3 flex justify-end gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                aria-label={`Dismiss reminder for ${reminder.title}`}
-                onClick={() => dismiss(reminder)}
-              >
-                Dismiss
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                aria-label={`Watch Now: ${reminder.title}`}
-                onClick={() => {
-                  dismiss(reminder);
-                  void navigate(channelId === null ? "/tv/reminders" : `/tv/watch/${channelId}`);
-                }}
-              >
-                <Play className="size-3.5 fill-current" aria-hidden="true" />
-                Watch Now
-              </Button>
-            </div>
-          </div>
-        );
-      })}
-    </div>,
-    container,
+            );
+          })}
+        </div>,
+        container,
+      )}
+    </>
   );
 }
 

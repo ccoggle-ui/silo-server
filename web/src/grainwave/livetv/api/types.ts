@@ -154,8 +154,13 @@ export interface SportsSportDto {
 export interface ScheduleTeamDto {
   espnId?: string;
   name: string;
+  shortName?: string;
   abbr: string;
   logo?: string;
+  logoLarge?: string;
+  logoDark?: string;
+  color?: string;
+  altColor?: string;
   record?: string;
   score?: number | string;
   winner?: boolean;
@@ -199,6 +204,7 @@ export interface ScheduleGameDto {
   odds?: OddsLineDto;
   followed: boolean;
   channelCount: number;
+  confirmedChannelCount?: number;
   onNow: boolean;
   availability: "available" | "pending" | "none" | string;
 }
@@ -243,17 +249,63 @@ export interface SportsCalendarResponse {
   days: SportsCalendarDayDto[];
 }
 
+export type SportsChannelSource = "teamarr" | "linear" | "event" | "broadcast" | "team";
+
 export interface SportsGameChannelDto {
   idx: number;
   /** `"{backendId}:{dispatcharrChannelId}"`; use `parseSportsChannelId` to get the channel id. */
   id: string;
   num: string | number;
   name: string;
-  source: string;
+  source: SportsChannelSource | string;
   title: string;
   airStartUtc?: string;
   airEndUtc?: string;
   onNow: boolean;
+  confirmed?: boolean;
+  label?: string;
+  teamId?: string;
+}
+
+export interface SportsTeamDto {
+  id: string;
+  league: string;
+  name: string;
+  shortName: string;
+  abbr: string;
+  location: string;
+  logo?: string;
+  logoLarge?: string;
+  logoDark?: string;
+  color?: string;
+  altColor?: string;
+  followed: boolean;
+  channelCount: number;
+}
+
+export interface SportsTeamsLeagueDto {
+  id: string;
+  name: string;
+  teams: SportsTeamDto[];
+}
+
+export interface SportsTeamsResponse {
+  leagues: SportsTeamsLeagueDto[];
+}
+
+export interface SportsTeamChannelDto {
+  /** `"{backendId}:{dispatcharrChannelId}"`; use `parseSportsChannelId` to get the channel id. */
+  id: string;
+  num: string | number;
+  name: string;
+  label?: string;
+  logo?: string;
+}
+
+export interface SportsTeamPageResponse {
+  team: SportsTeamDto;
+  channels: SportsTeamChannelDto[];
+  games: ScheduleGameDto[];
 }
 
 export interface SportsBroadcastDto {

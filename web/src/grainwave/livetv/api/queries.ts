@@ -23,6 +23,8 @@ import {
   fetchSportsGameEnrichment,
   fetchSportsLive,
   fetchSportsSchedule,
+  fetchSportsTeam,
+  fetchSportsTeams,
   GatewayProblemError,
   removeFollow,
   saveChannelOrder,
@@ -49,6 +51,7 @@ const NOW_REFETCH_INTERVAL_MS = 60_000;
 const DISCOVERY_STALE_TIME_MS = 5 * 60_000;
 const RECORDINGS_REFETCH_INTERVAL_MS = 30_000;
 const SPORTS_LIVE_REFETCH_INTERVAL_MS = 20_000;
+const SPORTS_TEAM_REFETCH_INTERVAL_MS = 60_000;
 
 export const liveTvKeys = {
   all: ["grainwave", "livetv"] as const,
@@ -83,6 +86,19 @@ export const liveTvKeys = {
     ] as const,
   sportsGameEnrichment: (baseUrl: string, gameId: string) =>
     [...liveTvKeys.all, "sportsGameEnrichment", baseUrl, gameId] as const,
+  sportsTeams: (baseUrl: string) => [...liveTvKeys.all, "sportsTeams", baseUrl] as const,
+  /** Without `league` and `teamId`, matches every cached team page (for invalidation). */
+  sportsTeam: (baseUrl: string, league?: string, teamId?: string, tz?: string) =>
+    [
+      ...liveTvKeys.all,
+      "sportsTeam",
+      baseUrl,
+      ...(league === undefined
+        ? []
+        : teamId === undefined
+          ? [league]
+          : [league, teamId, tz ?? "default"]),
+    ] as const,
 };
 
 export function useLiveTvDiscovery(enabled = true) {
@@ -454,10 +470,12 @@ export function useLiveTvFollows(baseUrl: string | null, enabled = true) {
 export function useToggleLiveTvFollow(baseUrl: string | null) {
   const queryClient = useQueryClient();
 
-  // Schedule and game detail responses carry a per-user `followed` flag.
+  // Schedule, game detail, team list, and team page responses carry per-user `followed` flags.
   const invalidateFollowedGames = (gatewayUrl: string) => {
     void queryClient.invalidateQueries({ queryKey: liveTvKeys.sportsSchedule(gatewayUrl) });
     void queryClient.invalidateQueries({ queryKey: liveTvKeys.sportsGameDetail(gatewayUrl) });
+    void queryClient.invalidateQueries({ queryKey: liveTvKeys.sportsTeams(gatewayUrl) });
+    void queryClient.invalidateQueries({ queryKey: liveTvKeys.sportsTeam(gatewayUrl) });
   };
 
   return useMutation({
@@ -587,5 +605,39 @@ export function useSportsGameEnrichment(
     },
     enabled: Boolean(baseUrl) && Boolean(gameId) && enabled,
     staleTime: 5 * 60_000,
+  });
+}
+
+export function useSportsTeams(baseUrl: string | null, enabled = true) {
+  return useQuery({
+    queryKey: liveTvKeys.sportsTeams(baseUrl ?? ""),
+    queryFn: ({ signal }) => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return fetchSportsTeams(baseUrl, signal);
+    },
+    enabled: Boolean(baseUrl) && enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useSportsTeam(
+  baseUrl: string | null,
+  league: string | null,
+  teamId: string | null,
+  tz?: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: liveTvKeys.sportsTeam(baseUrl ?? "", league ?? "", teamId ?? "", tz),
+    queryFn: ({ signal }) => {
+      if (!baseUrl || !league || !teamId) {
+        throw new Error("Live TV gateway URL, league, and team id are required.");
+      }
+      return fetchSportsTeam(baseUrl, league, teamId, tz, signal);
+    },
+    enabled: Boolean(baseUrl) && Boolean(league) && Boolean(teamId) && enabled,
+    refetchInterval: SPORTS_TEAM_REFETCH_INTERVAL_MS,
   });
 }

@@ -12,6 +12,8 @@ import {
   fetchNow,
   fetchSportsGameDetail,
   fetchSportsSchedule,
+  fetchSportsTeam,
+  fetchSportsTeams,
   GatewayProblemError,
   issueHlsStream,
   playRecording,
@@ -298,6 +300,58 @@ describe("gatewayClient", () => {
       `${baseUrl}/api/v1/sports/schedule?from=2026-12-21&days=8&tz=America%2FNew_York`,
       `${baseUrl}/api/v1/sports/schedule`,
       `${baseUrl}/api/v1/sports/games/espn%3A401?tz=UTC`,
+    ]);
+  });
+
+  it("fetches sports teams and encodes team page path parameters", async () => {
+    const teamsPayload = {
+      leagues: [
+        {
+          id: "nhl",
+          name: "NHL",
+          teams: [
+            {
+              id: "16",
+              league: "nhl",
+              name: "Pittsburgh Penguins",
+              shortName: "Penguins",
+              abbr: "PIT",
+              location: "Pittsburgh",
+              followed: true,
+              channelCount: 2,
+            },
+          ],
+        },
+      ],
+    };
+    const teamPagePayload = {
+      team: teamsPayload.leagues[0]!.teams[0]!,
+      channels: [{ id: "main:42", num: 42, name: "SN PIT" }],
+      games: [],
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(teamsPayload))
+      .mockResolvedValueOnce(jsonResponse(teamPagePayload))
+      .mockResolvedValueOnce(jsonResponse(teamPagePayload))
+      .mockResolvedValueOnce(jsonResponse({ code: "not_found" }, 404));
+
+    await expect(fetchSportsTeams(baseUrl)).resolves.toEqual(teamsPayload);
+    await expect(
+      fetchSportsTeam(baseUrl, "college football/fbs", "team:16", "America/New_York"),
+    ).resolves.toEqual(teamPagePayload);
+    await expect(fetchSportsTeam(baseUrl, "nhl", "16")).resolves.toEqual(teamPagePayload);
+    await expect(fetchSportsTeam(baseUrl, "nhl", "999")).rejects.toMatchObject({
+      name: "GatewayProblemError",
+      status: 404,
+      code: "not_found",
+    });
+
+    expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual([
+      `${baseUrl}/api/v1/sports/teams`,
+      `${baseUrl}/api/v1/sports/teams/college%20football%2Ffbs/team%3A16?tz=America%2FNew_York`,
+      `${baseUrl}/api/v1/sports/teams/nhl/16`,
+      `${baseUrl}/api/v1/sports/teams/nhl/999`,
     ]);
   });
 

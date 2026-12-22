@@ -32,11 +32,15 @@ describe("useToggleLiveTvFollow", () => {
     vi.mocked(removeFollow).mockReset();
   });
 
-  it("stores the new follows and invalidates every cached schedule window", async () => {
+  it("stores the new follows and invalidates schedule, teams, and team pages", async () => {
     const { queryClient, toggle } = setup();
     const scheduleKey = liveTvKeys.sportsSchedule(baseUrl, { date: "2026-12-21" });
+    const teamsKey = liveTvKeys.sportsTeams(baseUrl);
+    const teamPageKey = liveTvKeys.sportsTeam(baseUrl, "nhl", "16", "America/New_York");
     queryClient.setQueryData(liveTvKeys.follows(baseUrl), { etag: '"f1"', follows: [] });
     queryClient.setQueryData(scheduleKey, { games: [] });
+    queryClient.setQueryData(teamsKey, { leagues: [] });
+    queryClient.setQueryData(teamPageKey, { team: { id: "16" }, channels: [], games: [] });
     const updated = { etag: '"f2"', follows: [penguins] };
     vi.mocked(addFollow).mockResolvedValueOnce(updated);
 
@@ -45,6 +49,8 @@ describe("useToggleLiveTvFollow", () => {
     expect(addFollow).toHaveBeenCalledWith(baseUrl, penguins, '"f1"');
     expect(queryClient.getQueryData(liveTvKeys.follows(baseUrl))).toEqual(updated);
     expect(queryClient.getQueryState(scheduleKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(teamsKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(teamPageKey)?.isInvalidated).toBe(true);
   });
 
   it("uses a fresh etag on the next attempt after a 412", async () => {

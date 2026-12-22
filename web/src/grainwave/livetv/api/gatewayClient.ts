@@ -32,6 +32,8 @@ import type {
   SportsLiveResponse,
   SportsScheduleParams,
   SportsScheduleResponse,
+  SportsTeamPageResponse,
+  SportsTeamsResponse,
   StreamIssuanceResponse,
   StreamVariant,
   UserReminderDto,
@@ -518,6 +520,27 @@ export function fetchSportsGameEnrichment(
   return executeGatewayRequest<SportsGameEnrichmentResponse>(
     baseUrl,
     `/api/v1/sports/games/${encodeURIComponent(gameId)}/enrichment`,
+    { signal },
+  );
+}
+
+export function fetchSportsTeams(
+  baseUrl: string,
+  signal?: AbortSignal,
+): Promise<SportsTeamsResponse> {
+  return executeGatewayRequest<SportsTeamsResponse>(baseUrl, "/api/v1/sports/teams", { signal });
+}
+
+export function fetchSportsTeam(
+  baseUrl: string,
+  league: string,
+  teamId: string,
+  tz?: string,
+  signal?: AbortSignal,
+): Promise<SportsTeamPageResponse> {
+  return executeGatewayRequest<SportsTeamPageResponse>(
+    baseUrl,
+    `/api/v1/sports/teams/${encodeURIComponent(league)}/${encodeURIComponent(teamId)}${buildQuerySuffix({ tz })}`,
     { signal },
   );
 }
