@@ -23,6 +23,7 @@ import {
   orderGroups,
   resolveGroupFilter,
   selectChannels,
+  selectZapChannels,
 } from "../prefs/channelOrder";
 import { useGuidePreferences } from "../prefs/guidePreferences";
 import { LiveTvBackgroundBar } from "./LiveTvBackgroundBar";
@@ -59,18 +60,19 @@ function ForegroundControls({ engine, containerRef, baseUrl, channel }: Foregrou
   const orderQuery = useLiveTvChannelOrder(baseUrl);
   const { mutate: toggleFavorite } = useToggleLiveTvFavorite(baseUrl);
   const { preferences } = useGuidePreferences();
-  const { hiddenGroupIds, groupOrder } = preferences;
+  const { hiddenGroupIds, groupOrder, groupNames } = preferences;
 
   const channels = useMemo(
     () => [...(channelsQuery.data?.channels ?? [])].sort(compareChannelsByNumber),
     [channelsQuery.data],
   );
+  const rawGroups = useMemo(() => channelsQuery.data?.groups ?? [], [channelsQuery.data]);
   const groups = useMemo(
     () =>
-      orderGroups(channelsQuery.data?.groups ?? [], channels, groupOrder).filter(
+      orderGroups(rawGroups, channels, groupOrder, groupNames).filter(
         (group) => !hiddenGroupIds.includes(group.id),
       ),
-    [channels, channelsQuery.data, groupOrder, hiddenGroupIds],
+    [channels, groupNames, groupOrder, hiddenGroupIds, rawGroups],
   );
 
   // Channel up and down move through the group being watched, in that group's own order, as in the
@@ -81,12 +83,28 @@ function ForegroundControls({ engine, containerRef, baseUrl, channel }: Foregrou
     () =>
       selectChannels({
         channels,
+        groups: rawGroups,
         filter: activeGroup,
         favoriteIds: favoritesQuery.data?.channelIds ?? [],
         orderIds: orderQuery.data?.channelIds ?? [],
         hiddenGroupIds,
       }),
-    [activeGroup, channels, favoritesQuery.data, hiddenGroupIds, orderQuery.data],
+    [activeGroup, channels, favoritesQuery.data, hiddenGroupIds, orderQuery.data, rawGroups],
+  );
+  const resolvedChannel = useMemo(
+    () => channels.find((item) => item.id === channel.id) ?? channel,
+    [channel, channels],
+  );
+  const zapChannels = useMemo(
+    () =>
+      selectZapChannels({
+        currentChannel: resolvedChannel,
+        groupChannels,
+        channels,
+        groups: rawGroups,
+        orderIds: orderQuery.data?.channelIds ?? [],
+      }),
+    [channels, groupChannels, orderQuery.data, rawGroups, resolvedChannel],
   );
   const nowMap = useMemo(() => nowQuery.data?.channels ?? {}, [nowQuery.data]);
   const favoriteIds = useMemo(
@@ -115,11 +133,13 @@ function ForegroundControls({ engine, containerRef, baseUrl, channel }: Foregrou
       engine={engine}
       containerRef={containerRef}
       baseUrl={baseUrl}
-      channel={channels.find((item) => item.id === channel.id) ?? channel}
+      channel={resolvedChannel}
       channels={channels}
       groups={groups}
+      allGroups={rawGroups}
       activeGroup={activeGroup}
       groupChannels={groupChannels}
+      zapChannels={zapChannels}
       onSelectGroup={setChosenGroup}
       favoriteIds={favoriteIds}
       nowMap={nowMap}

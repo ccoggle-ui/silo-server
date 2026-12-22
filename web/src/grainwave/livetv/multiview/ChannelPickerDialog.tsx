@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useLiveTvFavorites } from "../api/queries";
+import { useLiveTvChannels, useLiveTvFavorites } from "../api/queries";
 import type { ChannelDto, NowEntryDto } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
 import { compareChannelsByNumber, selectChannels } from "../prefs/channelOrder";
@@ -29,8 +29,10 @@ interface ChannelPickerProps {
 
 function ChannelPicker({ baseUrl, lineup, nowMap, usedChannelIds, onPick }: ChannelPickerProps) {
   const [searchInput, setSearchInput] = useState("");
+  const channelsQuery = useLiveTvChannels(baseUrl);
   const favoritesQuery = useLiveTvFavorites(baseUrl);
   const favoriteIds = favoritesQuery.data?.channelIds;
+  const groups = channelsQuery.data?.groups;
   const { preferences } = useGuidePreferences();
   const { hiddenGroupIds } = preferences;
   const query = searchInput.trim().toLowerCase();
@@ -39,6 +41,7 @@ function ChannelPicker({ baseUrl, lineup, nowMap, usedChannelIds, onPick }: Chan
     if (!query) {
       const lists = {
         channels: lineup,
+        groups,
         favoriteIds: favoriteIds ?? [],
         orderIds: [],
         hiddenGroupIds,
@@ -59,7 +62,7 @@ function ChannelPicker({ baseUrl, lineup, nowMap, usedChannelIds, onPick }: Chan
           nowMap[String(channel.id)]?.current?.title.toLowerCase().includes(query),
       )
       .sort(compareChannelsByNumber);
-  }, [favoriteIds, hiddenGroupIds, lineup, nowMap, query]);
+  }, [favoriteIds, groups, hiddenGroupIds, lineup, nowMap, query]);
   const results = matches.slice(0, MAX_RESULTS);
 
   return (

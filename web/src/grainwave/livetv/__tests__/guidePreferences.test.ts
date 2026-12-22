@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_GUIDE_PREFERENCES,
   guidePreferencesKey,
+  MAX_GROUP_NAME_LENGTH,
   parseGuidePreferences,
+  setGroupName,
   useGuidePreferences,
 } from "../prefs/guidePreferences";
 
@@ -23,6 +25,16 @@ describe("parseGuidePreferences", () => {
     const raw = JSON.stringify({
       hiddenGroupIds: [3, "4", 3, null],
       groupOrder: "2,1",
+      groupNames: {
+        "10": "  Local News  ",
+        "-2": "Merged Sports",
+        "11": "   ",
+        "12": 42,
+        "13": `${"a".repeat(MAX_GROUP_NAME_LENGTH + 15)}`,
+        "1.5": "Decimal",
+        "01": "Leading zero",
+        bad: "Ignored",
+      },
       density: "compact",
       genreColors: "no",
       defaultGroup: { id: 1 },
@@ -30,8 +42,36 @@ describe("parseGuidePreferences", () => {
     expect(parseGuidePreferences(raw)).toEqual({
       ...DEFAULT_GUIDE_PREFERENCES,
       hiddenGroupIds: [3],
+      groupNames: {
+        10: "Local News",
+        [-2]: "Merged Sports",
+        13: "a".repeat(MAX_GROUP_NAME_LENGTH),
+      },
       density: "compact",
     });
+  });
+
+  it("ignores non-object groupNames values", () => {
+    expect(parseGuidePreferences(JSON.stringify({ groupNames: ["News"] })).groupNames).toEqual({});
+    expect(parseGuidePreferences(JSON.stringify({ groupNames: "News" })).groupNames).toEqual({});
+  });
+});
+
+describe("setGroupName", () => {
+  it("stores trimmed names, clamps to 80 characters, and removes overrides on blank or server name", () => {
+    const renamed = setGroupName({}, 10, "  My News  ", "News");
+    expect(renamed).toEqual({ 10: "My News" });
+
+    const clamped = setGroupName(renamed, -3, `  ${"x".repeat(95)}  `, "Merged");
+    expect(clamped).toEqual({ 10: "My News", [-3]: "x".repeat(MAX_GROUP_NAME_LENGTH) });
+
+    // Typing the server name removes the override while keeping other overrides intact.
+    const matchedServer = setGroupName(clamped, 10, " News ", "News");
+    expect(matchedServer).toEqual({ [-3]: "x".repeat(MAX_GROUP_NAME_LENGTH) });
+
+    // Clearing the name also removes the override.
+    const cleared = setGroupName(matchedServer, -3, "   ", "Merged");
+    expect(cleared).toEqual({});
   });
 });
 

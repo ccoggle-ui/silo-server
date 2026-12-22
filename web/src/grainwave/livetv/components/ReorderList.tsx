@@ -25,6 +25,7 @@ export interface ReorderItem {
   name: string;
   detail?: string;
   dimmed?: boolean;
+  editing?: boolean;
 }
 
 export interface ReorderListProps<T extends ReorderItem> {
@@ -32,6 +33,8 @@ export interface ReorderListProps<T extends ReorderItem> {
   /** Names the list for screen readers. */
   label: string;
   onReorder: (orderedIds: string[]) => void;
+  /** Replaces the default name and detail display for a row (e.g. an inline rename input). */
+  renderContent?: (item: T) => ReactNode;
   /** Extra controls at the end of each row. */
   renderActions?: (item: T) => ReactNode;
   /** Scrolls to a row and focuses its handle whenever a new object is passed. */
@@ -49,6 +52,7 @@ export function ReorderList<T extends ReorderItem>({
   items,
   label,
   onReorder,
+  renderContent,
   renderActions,
   focusRequest = null,
   onDraggingChange,
@@ -229,6 +233,7 @@ export function ReorderList<T extends ReorderItem>({
                       index={virtualRow.index}
                       count={items.length}
                       disabled={disabled}
+                      content={renderContent?.(item)}
                       actions={renderActions?.(item)}
                       onMove={move}
                       onGripKeyDown={handleGripKeyDown}
@@ -249,6 +254,7 @@ interface ReorderRowProps {
   index: number;
   count: number;
   disabled: boolean;
+  content?: ReactNode;
   actions: ReactNode;
   onMove: (from: number, to: number) => void;
   onGripKeyDown: (event: ReactKeyboardEvent, index: number) => void;
@@ -259,10 +265,12 @@ function ReorderRow({
   index,
   count,
   disabled,
+  content,
   actions,
   onMove,
   onGripKeyDown,
 }: ReorderRowProps) {
+  const rowDisabled = disabled || Boolean(item.editing);
   const {
     attributes,
     listeners,
@@ -271,7 +279,7 @@ function ReorderRow({
     transform,
     transition,
     isDragging,
-  } = useMotionSafeSortable({ id: item.id, disabled });
+  } = useMotionSafeSortable({ id: item.id, disabled: rowDisabled });
   const isFirst = index === 0;
   const isLast = index === count - 1;
   const moves = [
@@ -297,42 +305,52 @@ function ReorderRow({
         data-reorder-handle={item.id}
         aria-label={`Move ${item.name}`}
         aria-roledescription={undefined}
-        onKeyDown={(event) => onGripKeyDown(event, index)}
+        onKeyDown={(event) => {
+          if (!rowDisabled) {
+            onGripKeyDown(event, index);
+          }
+        }}
         className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 flex size-8 shrink-0 cursor-grab touch-manipulation items-center justify-center rounded-md focus-visible:ring-[3px] focus-visible:outline-none active:cursor-grabbing aria-disabled:cursor-default aria-disabled:opacity-50"
       >
         <GripVertical className="size-4" aria-hidden="true" />
       </button>
 
-      <div className={cn("min-w-0 flex-1", item.dimmed && "opacity-60")}>
-        <span
-          className="text-foreground line-clamp-2 text-sm font-medium break-words sm:line-clamp-1"
-          title={item.name}
-        >
-          {item.name}
-        </span>
-        {item.detail ? (
-          <span className="text-muted-foreground block truncate text-xs tabular-nums">
-            {item.detail}
+      {content ? (
+        <div className="min-w-0 flex-1">{content}</div>
+      ) : (
+        <div className={cn("min-w-0 flex-1", item.dimmed && "opacity-60")}>
+          <span
+            className="text-foreground line-clamp-2 text-sm font-medium break-words sm:line-clamp-1"
+            title={item.name}
+          >
+            {item.name}
           </span>
-        ) : null}
-      </div>
+          {item.detail ? (
+            <span className="text-muted-foreground block truncate text-xs tabular-nums">
+              {item.detail}
+            </span>
+          ) : null}
+        </div>
+      )}
 
       <div className="flex shrink-0 items-center">
-        {moves.map(({ icon: Icon, label, to, unavailable }) => (
-          // aria-disabled keeps keyboard focus on the button when a move reaches the end.
-          <Button
-            key={label}
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Move ${item.name} ${label}`}
-            aria-disabled={disabled || unavailable}
-            onClick={() => onMove(index, to)}
-            className="aria-disabled:opacity-35"
-          >
-            <Icon className="size-4" aria-hidden="true" />
-          </Button>
-        ))}
+        {item.editing
+          ? null
+          : moves.map(({ icon: Icon, label, to, unavailable }) => (
+              // aria-disabled keeps keyboard focus on the button when a move reaches the end.
+              <Button
+                key={label}
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Move ${item.name} ${label}`}
+                aria-disabled={disabled || unavailable}
+                onClick={() => onMove(index, to)}
+                className="aria-disabled:opacity-35"
+              >
+                <Icon className="size-4" aria-hidden="true" />
+              </Button>
+            ))}
         {actions}
       </div>
     </div>

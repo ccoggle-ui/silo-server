@@ -36,7 +36,11 @@ const conflictError = () => new GatewayProblemError({ status: 412 });
 
 function open(
   initialFilter: GroupFilter,
-  options: { channels?: typeof channels; groups?: typeof groups } = {},
+  options: {
+    channels?: typeof channels;
+    groups?: { id: number; name: string; order: number; sportsOnly?: boolean }[];
+    allGroups?: { id: number; name: string; order: number; sportsOnly?: boolean }[];
+  } = {},
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
@@ -47,6 +51,7 @@ function open(
         baseUrl={baseUrl}
         channels={options.channels ?? channels}
         groups={options.groups ?? groups}
+        allGroups={options.allGroups}
         hiddenGroupIds={[]}
         initialFilter={initialFilter}
       />
@@ -284,5 +289,34 @@ describe("ChannelOrderDialog", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Saving yours clears the saved order of every group.");
+  });
+
+  it("keeps sports-only channel positions when editing or resetting guide groups", async () => {
+    const allGroups = [...groups, { id: 99, name: "NFL", order: 2, sportsOnly: true }];
+    const withSports = [
+      ...channels,
+      { id: 50, number: 500, name: "Game 1", groupId: 99 },
+      { id: 51, number: 501, name: "Game 2", groupId: 99 },
+    ];
+    vi.mocked(fetchChannelOrder).mockResolvedValue({
+      etag: "o1",
+      channelIds: ["51", "4", "50"],
+    });
+    vi.mocked(saveChannelOrder).mockResolvedValue({ etag: "o2", channelIds: [] });
+
+    const { onClose } = open(10, { channels: withSports, groups, allGroups });
+    fireEvent.click(await screen.findByRole("button", { name: "Move Three to top" }));
+    press("Save");
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saveChannelOrder).toHaveBeenCalledWith(baseUrl, ["51", "4", "50", "3", "1", "2"], "o1");
+
+    vi.mocked(saveChannelOrder).mockClear();
+    const second = open(10, { channels: withSports, groups, allGroups });
+    const resetAll = await screen.findByRole("button", { name: "Reset all groups" });
+    await waitFor(() => expect(resetAll).toBeEnabled());
+    fireEvent.click(resetAll);
+    press("Save");
+    await waitFor(() => expect(second.onClose).toHaveBeenCalled());
+    expect(saveChannelOrder).toHaveBeenCalledWith(baseUrl, ["51", "50"], "o1");
   });
 });

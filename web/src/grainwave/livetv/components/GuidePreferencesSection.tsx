@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
 import { useMemo } from "react";
-import { CalendarDays, Check, Eye, EyeOff, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { CalendarDays, Check } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -15,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useLiveTvChannels } from "../api/queries";
 import { orderGroups, resolveGroupFilter } from "../prefs/channelOrder";
 import { type GuideDensity, useGuidePreferences } from "../prefs/guidePreferences";
-import { ReorderList } from "./ReorderList";
+import { ChannelGroupEditor } from "./EditGroupsDialog";
 
 const DENSITY_OPTIONS: readonly { value: GuideDensity; label: string; description: string }[] = [
   { value: "comfortable", label: "Comfortable", description: "Taller rows, easier to read." },
@@ -24,44 +23,18 @@ const DENSITY_OPTIONS: readonly { value: GuideDensity; label: string; descriptio
 
 export function GuidePreferencesSection({ baseUrl }: { baseUrl: string | null }) {
   const { preferences, update } = useGuidePreferences();
-  const { hiddenGroupIds, groupOrder, density, genreColors, defaultGroup } = preferences;
+  const { hiddenGroupIds, groupOrder, groupNames, density, genreColors, defaultGroup } =
+    preferences;
   const { data } = useLiveTvChannels(baseUrl);
 
+  const rawGroups = useMemo(() => data?.groups ?? [], [data?.groups]);
+  const channels = useMemo(() => data?.channels ?? [], [data?.channels]);
+
   const groups = useMemo(
-    () => orderGroups(data?.groups ?? [], data?.channels ?? [], groupOrder),
-    [data, groupOrder],
+    () => orderGroups(rawGroups, channels, groupOrder, groupNames),
+    [rawGroups, channels, groupOrder, groupNames],
   );
-  const groupItems = useMemo(() => {
-    const counts = new Map<number, number>();
-    for (const channel of data?.channels ?? []) {
-      counts.set(channel.groupId, (counts.get(channel.groupId) ?? 0) + 1);
-    }
-    return groups.map((group) => {
-      const count = counts.get(group.id) ?? 0;
-      const hidden = hiddenGroupIds.includes(group.id);
-      return {
-        id: String(group.id),
-        name: group.name,
-        detail: `${hidden ? "Hidden, " : ""}${count} ${count === 1 ? "channel" : "channels"}`,
-        dimmed: hidden,
-      };
-    });
-  }, [groups, data, hiddenGroupIds]);
   const visibleGroups = groups.filter((group) => !hiddenGroupIds.includes(group.id));
-
-  const handleReorderGroups = (orderedIds: string[]) => {
-    const shown = orderedIds.map(Number);
-    // Groups that are empty or missing right now keep their saved place after the shown ones.
-    update({ groupOrder: [...shown, ...groupOrder.filter((id) => !shown.includes(id))] });
-  };
-
-  const handleToggleGroup = (id: number) => {
-    update({
-      hiddenGroupIds: hiddenGroupIds.includes(id)
-        ? hiddenGroupIds.filter((hiddenId) => hiddenId !== id)
-        : [...hiddenGroupIds, id],
-    });
-  };
 
   return (
     <section
@@ -180,49 +153,12 @@ export function GuidePreferencesSection({ baseUrl }: { baseUrl: string | null })
             </Select>
           </div>
 
-          <div className="space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <div className="min-w-0 space-y-0.5">
-                <h3 className="text-foreground text-sm font-medium">Channel groups</h3>
-                <p className="text-muted-foreground text-xs">
-                  Hidden groups are left out of All Channels. Their favorites still show under
-                  Favorites, and search still finds them.
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={hiddenGroupIds.length === 0 && groupOrder.length === 0}
-                onClick={() => update({ hiddenGroupIds: [], groupOrder: [] })}
-              >
-                <RotateCcw className="size-3.5" aria-hidden="true" />
-                Reset groups
-              </Button>
-            </div>
-            <ReorderList
-              items={groupItems}
-              label="Channel groups"
-              onReorder={handleReorderGroups}
-              className="max-h-96"
-              renderActions={(item) => (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Show ${item.name}`}
-                  aria-pressed={!item.dimmed}
-                  onClick={() => handleToggleGroup(Number(item.id))}
-                >
-                  {item.dimmed ? (
-                    <EyeOff className="size-4" aria-hidden="true" />
-                  ) : (
-                    <Eye className="size-4" aria-hidden="true" />
-                  )}
-                </Button>
-              )}
-            />
-          </div>
+          <ChannelGroupEditor
+            rawGroups={rawGroups}
+            channels={channels}
+            showHeading
+            listClassName="max-h-96"
+          />
         </>
       ) : null}
     </section>

@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Clock,
   RefreshCw,
+  SlidersHorizontal,
   Star,
   Tv,
 } from "lucide-react";
@@ -43,6 +44,7 @@ import {
 } from "../api/queries";
 import type { ChannelDto, GuideChunkParams, GuideProgrammeDto, GuideResponse } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
+import { EditGroupsDialog } from "../components/EditGroupsDialog";
 import { ProgrammeSheet } from "../components/ProgrammeSheet";
 import { watchGroupState } from "../player/watchGroup";
 import {
@@ -385,12 +387,14 @@ export function TvGuidePage() {
   const toggleFavorite = useToggleLiveTvFavorite(baseUrl);
 
   const { preferences } = useGuidePreferences();
-  const { hiddenGroupIds, groupOrder, density, genreColors, defaultGroup } = preferences;
+  const { hiddenGroupIds, groupOrder, groupNames, density, genreColors, defaultGroup } =
+    preferences;
   const isCompact = density === "compact";
   const rowHeightPx = ROW_HEIGHT_PX[density];
 
   // Null until the user picks a group, so the default group applies.
   const [chosenGroup, setChosenGroup] = useState<GroupFilter | null>(null);
+  const [isGroupsEditorOpen, setIsGroupsEditorOpen] = useState(false);
   const [dayOffset, setDayOffset] = useState<number>(0);
   const [halfDay, setHalfDay] = useState<HalfDay>(() => getHalfDayForTimestamp(Date.now()));
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -422,12 +426,16 @@ export function TvGuidePage() {
     [channelsQuery.data?.channels],
   );
 
+  const rawGroups = useMemo(() => channelsQuery.data?.groups ?? [], [channelsQuery.data?.groups]);
+
+  const sortedGroups = useMemo(
+    () => orderGroups(rawGroups, allChannels, groupOrder, groupNames),
+    [rawGroups, allChannels, groupOrder, groupNames],
+  );
+
   const visibleGroups = useMemo(
-    () =>
-      orderGroups(channelsQuery.data?.groups ?? [], allChannels, groupOrder).filter(
-        (group) => !hiddenGroupIds.includes(group.id),
-      ),
-    [allChannels, channelsQuery.data?.groups, groupOrder, hiddenGroupIds],
+    () => sortedGroups.filter((group) => !hiddenGroupIds.includes(group.id)),
+    [sortedGroups, hiddenGroupIds],
   );
   const activeGroup = resolveGroupFilter(chosenGroup ?? defaultGroup, visibleGroups);
   // Waiting for the list that decides this view avoids loading guide data twice.
@@ -445,6 +453,7 @@ export function TvGuidePage() {
     () =>
       selectChannels({
         channels: allChannels,
+        groups: rawGroups,
         filter: activeGroup,
         favoriteIds: favoritesQuery.data?.channelIds ?? [],
         orderIds: orderQuery.data?.channelIds ?? [],
@@ -452,6 +461,7 @@ export function TvGuidePage() {
       }),
     [
       allChannels,
+      rawGroups,
       activeGroup,
       favoritesQuery.data?.channelIds,
       orderQuery.data?.channelIds,
@@ -611,7 +621,7 @@ export function TvGuidePage() {
 
   useEffect(() => {
     const handleWindowKeyDown = (event: KeyboardEvent) => {
-      if (sheetSelection !== null || isEditableElement(event.target)) {
+      if (sheetSelection !== null || isGroupsEditorOpen || isEditableElement(event.target)) {
         return;
       }
       if (event.ctrlKey || event.metaKey || event.altKey) {
@@ -625,10 +635,10 @@ export function TvGuidePage() {
 
     window.addEventListener("keydown", handleWindowKeyDown);
     return () => window.removeEventListener("keydown", handleWindowKeyDown);
-  }, [jumpToNow, sheetSelection]);
+  }, [isGroupsEditorOpen, jumpToNow, sheetSelection]);
 
   const handleGridKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (sheetSelection !== null || isEditableElement(event.target)) {
+    if (sheetSelection !== null || isGroupsEditorOpen || isEditableElement(event.target)) {
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) {
@@ -810,6 +820,17 @@ export function TvGuidePage() {
             </SelectContent>
           </Select>
 
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={sortedGroups.length === 0}
+            onClick={() => setIsGroupsEditorOpen(true)}
+          >
+            <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+            Edit groups
+          </Button>
+
           <Select value={String(dayOffset)} onValueChange={(value) => setDayOffset(Number(value))}>
             <SelectTrigger size="sm" aria-label="Guide day" className="min-w-[132px]">
               <SelectValue />
@@ -927,14 +948,14 @@ export function TvGuidePage() {
             <h2 className="text-foreground text-base font-semibold">
               {activeGroup === "favorites"
                 ? "No favorite channels yet"
-                : allChannels.length > 0
+                : sortedGroups.length > 0
                   ? "All channel groups are hidden"
                   : "No channels available"}
             </h2>
             <p className="text-muted-foreground text-sm">
               {activeGroup === "favorites"
                 ? "Star channels from the guide or Channels tab to view them here."
-                : allChannels.length > 0
+                : sortedGroups.length > 0
                   ? "Show groups again in Live TV Settings."
                   : "The gateway has no channels for your account yet."}
             </p>
@@ -1265,6 +1286,13 @@ export function TvGuidePage() {
               .join(", ")
           : null}
       </p>
+
+      <EditGroupsDialog
+        open={isGroupsEditorOpen}
+        onOpenChange={setIsGroupsEditorOpen}
+        groups={rawGroups}
+        channels={allChannels}
+      />
 
       <ProgrammeSheet
         open={sheetSelection !== null}

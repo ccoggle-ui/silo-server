@@ -48,6 +48,7 @@ import {
 } from "../api/queries";
 import type { ChannelDto, ChannelGroupDto } from "../api/types";
 import {
+  clearChannelOrder,
   compareChannelsByNumber,
   fitChannelOrder,
   type GroupFilter,
@@ -75,6 +76,8 @@ export interface ChannelOrderDialogProps {
   channels: readonly ChannelDto[];
   /** Groups with channels, in display order. */
   groups: readonly ChannelGroupDto[];
+  /** Raw gateway groups, including sports-only groups so their saved channel order stays intact. */
+  allGroups?: readonly ChannelGroupDto[];
   hiddenGroupIds: readonly number[];
   /** The list open on the page, which the editor starts on. */
   initialFilter: GroupFilter;
@@ -106,6 +109,7 @@ export function ChannelOrderDialog({
   baseUrl,
   channels,
   groups,
+  allGroups,
   hiddenGroupIds,
   initialFilter,
 }: ChannelOrderDialogProps) {
@@ -116,11 +120,21 @@ export function ChannelOrderDialog({
   const saveFavorites = useSaveLiveTvFavorites(baseUrl);
   const saveOrder = useSaveLiveTvChannelOrder(baseUrl);
 
+  const editableGroups = useMemo(
+    () => groups.filter((group) => group.sportsOnly !== true),
+    [groups],
+  );
+  const groupCatalog = allGroups ?? groups;
+
   const [tab, setTab] = useState<EditorTab>(
-    typeof initialFilter === "number" ? "channels" : "favorites",
+    typeof initialFilter === "number" && editableGroups.some((group) => group.id === initialFilter)
+      ? "channels"
+      : "favorites",
   );
   const [groupId, setGroupId] = useState<number | null>(
-    typeof initialFilter === "number" ? initialFilter : (groups[0]?.id ?? null),
+    typeof initialFilter === "number" && editableGroups.some((group) => group.id === initialFilter)
+      ? initialFilter
+      : (editableGroups[0]?.id ?? null),
   );
   const [isSaving, setIsSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -142,13 +156,13 @@ export function ChannelOrderDialog({
   });
   const applyOrderEdit = useCallback(
     (savedIds: string[], edit: OrderEdit): string[] => {
-      let ids = edit.cleared ? [] : savedIds;
+      let ids = edit.cleared ? clearChannelOrder(savedIds, channels, groupCatalog) : savedIds;
       for (const [editedGroupId, groupIds] of edit.groups) {
         ids = replaceGroupOrder(ids, channels, editedGroupId, groupIds);
       }
       return fitChannelOrder(ids, channels);
     },
-    [channels],
+    [channels, groupCatalog],
   );
   const order = useChannelListDraft<OrderEdit>({
     current: orderQuery.data,
@@ -195,6 +209,10 @@ export function ChannelOrderDialog({
   const isGroupCustomised = useMemo(
     () => groupChannels.some((channel) => orderedIds.has(String(channel.id))),
     [groupChannels, orderedIds],
+  );
+  const hasEditableOrder = useMemo(
+    () => clearChannelOrder(order.ids, channels, groupCatalog).length !== order.ids.length,
+    [channels, groupCatalog, order.ids],
   );
   const items = useMemo(
     () => (tab === "favorites" ? favoriteItems : groupChannels.map(toItem)),
@@ -429,7 +447,7 @@ export function ChannelOrderDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent position="popper">
-                    {groups.map((group) => (
+                    {editableGroups.map((group) => (
                       <SelectItem key={group.id} value={String(group.id)}>
                         {hiddenGroupIds.includes(group.id) ? `${group.name} (hidden)` : group.name}
                       </SelectItem>
@@ -485,7 +503,7 @@ export function ChannelOrderDialog({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    disabled={isSaving || order.ids.length === 0}
+                    disabled={isSaving || !hasEditableOrder}
                     onClick={() => order.setEdit({ cleared: true, groups: new Map() })}
                   >
                     Reset all groups

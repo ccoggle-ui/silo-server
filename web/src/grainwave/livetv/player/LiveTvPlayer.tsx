@@ -31,7 +31,7 @@ import type { ChannelDto, ChannelGroupDto, GuideProgrammeDto, NowEntryDto } from
 import { ChannelLogo } from "../components/ChannelLogo";
 import { LiveTvShortcutsDialog } from "../components/LiveTvShortcutsDialog";
 import { leaveFullscreen, useShortcutsHotkey } from "../components/useShortcutsHotkey";
-import type { GroupFilter } from "../prefs/channelOrder";
+import { findChannelByNumber, type GroupFilter, stepZapChannel } from "../prefs/channelOrder";
 import { nextVariant, WEB_VARIANT_LADDER } from "./liveRetryPolicy";
 import { describeConnecting } from "./liveSession";
 import { useLiveTvPlayback } from "./LiveTvPlaybackContext";
@@ -53,9 +53,13 @@ export interface LiveTvPlayerProps {
   channels: ChannelDto[];
   /** The groups to choose from, in display order. */
   groups: ChannelGroupDto[];
+  /** Every gateway group, including sports-only groups for number entry. */
+  allGroups?: readonly ChannelGroupDto[];
   activeGroup: GroupFilter;
-  /** The active group's channels in display order; channel up and down move through these. */
+  /** The active group's channels in display order, shown in the mini guide. */
   groupChannels: ChannelDto[];
+  /** The channels that channel up and down move through; defaults to `groupChannels`. */
+  zapChannels?: readonly ChannelDto[];
   onSelectGroup: (group: GroupFilter) => void;
   favoriteIds: ReadonlySet<string>;
   nowMap: Record<string, NowEntryDto>;
@@ -116,8 +120,10 @@ export function LiveTvPlayer({
   channel,
   channels,
   groups,
+  allGroups,
   activeGroup,
   groupChannels,
+  zapChannels,
   onSelectGroup,
   favoriteIds,
   nowMap,
@@ -186,17 +192,12 @@ export function LiveTvPlayer({
 
   const channelStep = useCallback(
     (delta: 1 | -1) => {
-      const index = groupChannels.findIndex((item) => item.id === channel.id);
-      // A channel outside the group enters it at the start going down, and at the end going up.
-      const target =
-        index < 0
-          ? groupChannels.at(delta > 0 ? 0 : -1)
-          : groupChannels[(index + delta + groupChannels.length) % groupChannels.length];
-      if (target && target.id !== channel.id) {
+      const target = stepZapChannel(zapChannels ?? groupChannels, channel.id, delta);
+      if (target) {
         onSelectChannel(target.id);
       }
     },
-    [channel.id, groupChannels, onSelectChannel],
+    [channel.id, groupChannels, onSelectChannel, zapChannels],
   );
 
   const goToLastChannel = useCallback(() => {
@@ -331,7 +332,7 @@ export function LiveTvPlayer({
       if (!Number.isFinite(parsedNumber)) {
         return;
       }
-      const match = channels.find((item) => item.number === parsedNumber);
+      const match = findChannelByNumber(channels, allGroups ?? groups, parsedNumber);
       if (match) {
         setDigitError(null);
         if (match.id !== channel.id) {
@@ -348,7 +349,7 @@ export function LiveTvPlayer({
         digitErrorTimerRef.current = null;
       }, DIGIT_ERROR_DISPLAY_MS);
     },
-    [channel.id, channels, onSelectChannel],
+    [allGroups, channel.id, channels, groups, onSelectChannel],
   );
 
   // Clean up digit and HUD timers on unmount.

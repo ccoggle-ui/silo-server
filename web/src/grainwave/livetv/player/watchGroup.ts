@@ -18,5 +18,7 @@ export function readWatchGroup(state: unknown): GroupFilter {
     typeof state === "object" && state !== null && "liveTvGroup" in state
       ? state.liveTvGroup
       : null;
-  return group === "favorites" || typeof group === "number" ? group : "all";
+  return group === "favorites" || (typeof group === "number" && Number.isSafeInteger(group))
+    ? group
+    : "all";
 }

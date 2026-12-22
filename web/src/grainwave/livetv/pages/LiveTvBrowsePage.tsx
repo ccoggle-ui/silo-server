@@ -12,6 +12,7 @@ import {
   Play,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   Star,
   Tv,
   X,
@@ -35,6 +36,7 @@ import {
 import type { ChannelDto, GuideProgrammeDto } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
 import { ChannelOrderDialog } from "../components/ChannelOrderDialog";
+import { EditGroupsDialog } from "../components/EditGroupsDialog";
 import { ProgrammeSheet } from "../components/ProgrammeSheet";
 import { watchGroupState } from "../player/watchGroup";
 import {
@@ -117,11 +119,12 @@ export function LiveTvBrowsePage() {
   const toggleFavorite = useToggleLiveTvFavorite(baseUrl);
 
   const { preferences } = useGuidePreferences();
-  const { hiddenGroupIds, groupOrder, defaultGroup } = preferences;
+  const { hiddenGroupIds, groupOrder, groupNames, defaultGroup } = preferences;
 
   // Null until the user picks a group, so the default group applies.
   const [chosenGroup, setActiveGroup] = useState<GroupFilter | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [isGroupsEditorOpen, setIsGroupsEditorOpen] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -162,9 +165,11 @@ export function LiveTvBrowsePage() {
     return map;
   }, [allChannels]);
 
+  const rawGroups = useMemo(() => channelsQuery.data?.groups ?? [], [channelsQuery.data?.groups]);
+
   const sortedGroups = useMemo(
-    () => orderGroups(channelsQuery.data?.groups ?? [], allChannels, groupOrder),
-    [channelsQuery.data?.groups, allChannels, groupOrder],
+    () => orderGroups(rawGroups, allChannels, groupOrder, groupNames),
+    [rawGroups, allChannels, groupOrder, groupNames],
   );
 
   const groupChannelCounts = useMemo(() => {
@@ -181,10 +186,18 @@ export function LiveTvBrowsePage() {
   );
   const activeGroup = resolveGroupFilter(chosenGroup ?? defaultGroup, visibleGroups);
 
-  const allCount = useMemo(() => {
-    const hidden = new Set(hiddenGroupIds);
-    return allChannels.filter((channel) => !hidden.has(channel.groupId)).length;
-  }, [allChannels, hiddenGroupIds]);
+  const allCount = useMemo(
+    () =>
+      selectChannels({
+        channels: allChannels,
+        groups: rawGroups,
+        filter: "all",
+        favoriteIds: [],
+        orderIds: [],
+        hiddenGroupIds,
+      }).length,
+    [allChannels, rawGroups, hiddenGroupIds],
+  );
 
   const favoriteIds = useMemo(
     () => new Set(normalizeChannelIds(favoritesQuery.data?.channelIds ?? [])),
@@ -205,6 +218,7 @@ export function LiveTvBrowsePage() {
     () =>
       selectChannels({
         channels: allChannels,
+        groups: rawGroups,
         filter: activeGroup,
         favoriteIds: favoritesQuery.data?.channelIds ?? [],
         orderIds: orderQuery.data?.channelIds ?? [],
@@ -212,6 +226,7 @@ export function LiveTvBrowsePage() {
       }),
     [
       allChannels,
+      rawGroups,
       activeGroup,
       favoritesQuery.data?.channelIds,
       orderQuery.data?.channelIds,
@@ -232,7 +247,7 @@ export function LiveTvBrowsePage() {
     activeGroup === "favorites"
       ? favoritesQuery.isLoading
       : typeof activeGroup === "number" && orderQuery.isLoading;
-  const allHidden = activeGroup === "all" && allChannels.length > 0 && allCount === 0;
+  const allHidden = activeGroup === "all" && sortedGroups.length > 0 && allCount === 0;
 
   const handleWatchChannel = (channelId: number) => {
     void navigate(`/tv/watch/${channelId}`, {
@@ -309,108 +324,121 @@ export function LiveTvBrowsePage() {
         </div>
 
         {!isSearchActive ? (
-          <div className="relative min-w-0">
-            <div
-              role="tablist"
-              aria-label="Channel groups"
-              className="flex w-full items-center gap-2 overflow-x-auto pe-10 pb-1"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeGroup === "all"}
-                onClick={() => setActiveGroup("all")}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
-                  "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
-                  activeGroup === "all"
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
-                )}
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <div
+                role="tablist"
+                aria-label="Channel groups"
+                className="flex w-full items-center gap-2 overflow-x-auto pe-10 pb-1"
               >
-                <span>All Channels</span>
-                <span
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeGroup === "all"}
+                  onClick={() => setActiveGroup("all")}
                   className={cn(
-                    "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
+                    "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
+                    "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
                     activeGroup === "all"
-                      ? "bg-primary-foreground/15 text-primary-foreground"
-                      : "bg-muted text-muted-foreground",
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
                   )}
                 >
-                  {allCount}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeGroup === "favorites"}
-                onClick={() => setActiveGroup("favorites")}
-                className={cn(
-                  "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
-                  "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
-                  activeGroup === "favorites"
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
-                )}
-              >
-                <Star
-                  className={cn(
-                    "size-3.5",
-                    activeGroup === "favorites" ? "fill-current" : "text-warning",
-                  )}
-                  aria-hidden="true"
-                />
-                <span>Favorites</span>
-                <span
-                  className={cn(
-                    "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
-                    activeGroup === "favorites"
-                      ? "bg-primary-foreground/15 text-primary-foreground"
-                      : "bg-muted text-muted-foreground",
-                  )}
-                >
-                  {favoriteCount}
-                </span>
-              </button>
-
-              {visibleGroups.map((group) => {
-                const count = groupChannelCounts.get(group.id) ?? 0;
-                const isSelected = activeGroup === group.id;
-                return (
-                  <button
-                    key={group.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => setActiveGroup(group.id)}
+                  <span>All Channels</span>
+                  <span
                     className={cn(
-                      "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
-                      "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
-                      isSelected
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
+                      "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
+                      activeGroup === "all"
+                        ? "bg-primary-foreground/15 text-primary-foreground"
+                        : "bg-muted text-muted-foreground",
                     )}
                   >
-                    <span>{group.name}</span>
-                    <span
+                    {allCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeGroup === "favorites"}
+                  onClick={() => setActiveGroup("favorites")}
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
+                    "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
+                    activeGroup === "favorites"
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
+                  )}
+                >
+                  <Star
+                    className={cn(
+                      "size-3.5",
+                      activeGroup === "favorites" ? "fill-current" : "text-warning",
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span>Favorites</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
+                      activeGroup === "favorites"
+                        ? "bg-primary-foreground/15 text-primary-foreground"
+                        : "bg-muted text-muted-foreground",
+                    )}
+                  >
+                    {favoriteCount}
+                  </span>
+                </button>
+
+                {visibleGroups.map((group) => {
+                  const count = groupChannelCounts.get(group.id) ?? 0;
+                  const isSelected = activeGroup === group.id;
+                  return (
+                    <button
+                      key={group.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      onClick={() => setActiveGroup(group.id)}
                       className={cn(
-                        "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
+                        "inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm",
+                        "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
                         isSelected
-                          ? "bg-primary-foreground/15 text-primary-foreground"
-                          : "bg-muted text-muted-foreground",
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border/80 bg-card/70 text-muted-foreground hover:bg-accent hover:text-foreground",
                       )}
                     >
-                      {count}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span>{group.name}</span>
+                      <span
+                        className={cn(
+                          "rounded-full px-1.5 py-0.5 text-[0.6875rem] tabular-nums",
+                          isSelected
+                            ? "bg-primary-foreground/15 text-primary-foreground"
+                            : "bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                aria-hidden="true"
+                className="from-background pointer-events-none absolute inset-y-0 end-0 w-10 bg-linear-to-l to-transparent"
+              />
             </div>
-            <div
-              aria-hidden="true"
-              className="from-background pointer-events-none absolute inset-y-0 end-0 w-10 bg-linear-to-l to-transparent"
-            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={sortedGroups.length === 0}
+              onClick={() => setIsGroupsEditorOpen(true)}
+              className="shrink-0"
+            >
+              <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+              Edit groups
+            </Button>
           </div>
         ) : null}
       </div>
@@ -852,10 +880,18 @@ export function LiveTvBrowsePage() {
           baseUrl={baseUrl}
           channels={allChannels}
           groups={sortedGroups}
+          allGroups={rawGroups}
           hiddenGroupIds={hiddenGroupIds}
           initialFilter={activeGroup}
         />
       ) : null}
+
+      <EditGroupsDialog
+        open={isGroupsEditorOpen}
+        onOpenChange={setIsGroupsEditorOpen}
+        groups={rawGroups}
+        channels={allChannels}
+      />
 
       <ProgrammeSheet
         open={sheetSelection !== null}
