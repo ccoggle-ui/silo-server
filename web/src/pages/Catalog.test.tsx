@@ -104,6 +104,18 @@ vi.mock("@/playback/WatchPlaybackChrome", () => ({
   WatchPlaybackBar: () => null,
 }));
 
+// Live TV reads the watch playback controller, which the mock above leaves out.
+vi.mock("@/grainwave/livetv/player/LiveTvPlaybackContext", async () => ({
+  ...(await vi.importActual<typeof import("@/grainwave/livetv/player/LiveTvPlaybackContext")>(
+    "@/grainwave/livetv/player/LiveTvPlaybackContext",
+  )),
+  LiveTvPlaybackProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+
+vi.mock("@/grainwave/livetv/player/LiveTvPlaybackHostLoader", () => ({
+  LiveTvPlaybackHostLoader: () => null,
+}));
+
 vi.mock("@/components/Layout", () => ({
   default: ({ children }: { children: ReactNode }) => <div data-kind="app-layout">{children}</div>,
 }));
