@@ -367,7 +367,7 @@ export function ChannelOrderDialog({
         isDraggingRef.current = dragging;
       }}
       disabled={isSaving}
-      className="min-h-52 flex-1"
+      className="min-h-52 flex-[1_1_0px]"
       renderActions={
         tab === "favorites"
           ? (item) => (
@@ -391,7 +391,7 @@ export function ChannelOrderDialog({
     <Dialog open onOpenChange={(open) => !open && requestClose()}>
       <DialogContent
         {...returnFocus}
-        className="flex h-[min(48rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col gap-3 p-4 sm:max-w-2xl sm:p-6"
+        className="flex h-[min(48rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col gap-3 overflow-y-auto p-4 sm:max-w-2xl sm:p-6"
         onEscapeKeyDown={(event) => {
           // Escape cancels a drag before it closes the dialog.
           if (isDraggingRef.current) {
@@ -412,17 +412,21 @@ export function ChannelOrderDialog({
             setTab(value === "channels" ? "channels" : "favorites");
             resetFind();
           }}
-          className="min-h-0 flex-1 gap-3"
+          className="flex-[1_0_auto] gap-3"
         >
-          <TabsList className="w-full shrink-0 sm:w-fit">
-            <TabsTrigger value="favorites">Favorites</TabsTrigger>
-            <TabsTrigger value="channels">Channel order</TabsTrigger>
+          <TabsList className="min-h-9 w-full shrink-0 flex-wrap group-data-[orientation=horizontal]/tabs:h-auto sm:w-fit">
+            <TabsTrigger
+              value="favorites"
+              className="h-auto whitespace-normal sm:whitespace-nowrap"
+            >
+              Favorites
+            </TabsTrigger>
+            <TabsTrigger value="channels" className="h-auto whitespace-normal sm:whitespace-nowrap">
+              Channel order
+            </TabsTrigger>
           </TabsList>
 
-          <TabsContent
-            value={tab}
-            className="-mx-1 flex min-h-0 flex-col gap-3 overflow-y-auto p-1"
-          >
+          <TabsContent value={tab} className="flex flex-[1_0_auto] flex-col gap-3">
             {tab === "channels" ? (
               <p className="text-muted-foreground text-xs">
                 Each group has its own order; resetting returns it to channel number order. All
@@ -483,8 +487,9 @@ export function ChannelOrderDialog({
                   size="sm"
                   disabled={isSaving || favorites.ids.length < 2}
                   onClick={handleResetFavorites}
+                  className="h-auto max-w-full text-start whitespace-normal"
                 >
-                  <RotateCcw className="size-3.5" aria-hidden="true" />
+                  <RotateCcw className="size-3.5 shrink-0" aria-hidden="true" />
                   Reset to default order
                 </Button>
               ) : (
@@ -495,8 +500,9 @@ export function ChannelOrderDialog({
                     size="sm"
                     disabled={isSaving || !isGroupCustomised}
                     onClick={() => editGroup(null)}
+                    className="h-auto max-w-full text-start whitespace-normal"
                   >
-                    <RotateCcw className="size-3.5" aria-hidden="true" />
+                    <RotateCcw className="size-3.5 shrink-0" aria-hidden="true" />
                     Reset this group
                   </Button>
                   <Button
@@ -505,6 +511,7 @@ export function ChannelOrderDialog({
                     size="sm"
                     disabled={isSaving || !hasEditableOrder}
                     onClick={() => order.setEdit({ cleared: true, groups: new Map() })}
+                    className="h-auto max-w-full text-start whitespace-normal"
                   >
                     Reset all groups
                   </Button>

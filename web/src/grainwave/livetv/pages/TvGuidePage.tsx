@@ -1292,6 +1292,7 @@ export function TvGuidePage() {
         onOpenChange={setIsGroupsEditorOpen}
         groups={rawGroups}
         channels={allChannels}
+        baseUrl={baseUrl}
       />
 
       <ProgrammeSheet

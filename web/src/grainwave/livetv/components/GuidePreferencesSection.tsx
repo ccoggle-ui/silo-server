@@ -156,6 +156,7 @@ export function GuidePreferencesSection({ baseUrl }: { baseUrl: string | null })
           <ChannelGroupEditor
             rawGroups={rawGroups}
             channels={channels}
+            baseUrl={baseUrl}
             showHeading
             listClassName="max-h-96"
           />

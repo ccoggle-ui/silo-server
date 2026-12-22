@@ -255,13 +255,21 @@ function toSportsTeam(team: ScheduleTeamDto, follow: FollowedTeamDto): SportsTea
   };
 }
 
-function buildFollowedTeamTiles(
-  games: readonly ScheduleGameDto[],
-  followedTeams: readonly FollowedTeamDto[],
-  teams: readonly SportsTeamDto[],
-  nowMs: number,
-  priority: readonly string[],
-): FollowedTeamTile[] {
+export interface BuildFollowedTeamTilesInput {
+  games: readonly ScheduleGameDto[];
+  followedTeams: readonly FollowedTeamDto[];
+  nowMs: number;
+  teams?: readonly SportsTeamDto[];
+  priority?: readonly string[];
+}
+
+export function buildFollowedTeamTiles({
+  games,
+  followedTeams,
+  nowMs,
+  teams = [],
+  priority = DEFAULT_LEAGUE_PRIORITY,
+}: BuildFollowedTeamTilesInput): FollowedTeamTile[] {
   const seen = new Set<string>();
   const tiles: FollowedTeamTile[] = [];
 
@@ -356,7 +364,7 @@ export function buildHubSections({
 
   return {
     featured,
-    yourTeams: buildFollowedTeamTiles(games, followedTeams, teams, nowMs, priority),
+    yourTeams: buildFollowedTeamTiles({ games, followedTeams, nowMs, teams, priority }),
     upNext,
     alsoLive,
     today: todayGames,

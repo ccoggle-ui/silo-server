@@ -891,6 +891,7 @@ export function LiveTvBrowsePage() {
         onOpenChange={setIsGroupsEditorOpen}
         groups={rawGroups}
         channels={allChannels}
+        baseUrl={baseUrl}
       />
 
       <ProgrammeSheet

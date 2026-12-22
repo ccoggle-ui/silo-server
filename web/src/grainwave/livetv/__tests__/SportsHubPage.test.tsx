@@ -9,6 +9,7 @@ import type {
   SportsGameChannelDto,
   SportsLiveGameDto,
   SportsTeamDto,
+  UserReminderDto,
 } from "../api/types";
 import { setSportsHideScores } from "../player/recordingPlayback";
 import { localDayOf } from "../sports/hubSections";
@@ -56,7 +57,14 @@ let live: { now: string; updatedAt: number; update: Partial<SportsLiveGameDto> }
 let features: string[] = [];
 let follows: FollowedTeamDto[] = [];
 let teams: SportsTeamDto[] = [];
+let reminders: UserReminderDto[] = [];
+let profileId = "alice";
+let baseUrl = "https://tv.example.com";
 const toggleReminder = vi.fn();
+
+vi.mock("@/hooks/useCurrentProfile", () => ({
+  useCurrentProfile: () => ({ profile: { id: profileId } }),
+}));
 
 vi.mock("../api/gatewayClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/gatewayClient")>()),
@@ -68,7 +76,7 @@ vi.mock("../api/queries", async (importOriginal) => {
   const idleMutation = () => ({ isPending: false, mutate: vi.fn() });
   return {
     ...(await importOriginal<typeof import("../api/queries")>()),
-    useLiveTvAccess: () => ({ baseUrl: "https://tv.example.com", me: { features } }),
+    useLiveTvAccess: () => ({ baseUrl, me: { features } }),
     useSportsSchedule: () => ({
       ...idleQuery(),
       data: { now: schedule.now, sports: [], games: [schedule.game, ...otherGames] },
@@ -89,7 +97,7 @@ vi.mock("../api/queries", async (importOriginal) => {
       data: { leagues: [{ id: "nhl", name: "NHL", teams }] },
     }),
     useSportsGameEnrichment: idleQuery,
-    useLiveTvReminders: () => ({ ...idleQuery(), data: { reminders: [] } }),
+    useLiveTvReminders: () => ({ ...idleQuery(), data: { reminders } }),
     useLiveTvFollows: () => ({ ...idleQuery(), data: { etag: "1", follows } }),
     useToggleLiveTvReminder: () => ({ isPending: false, mutate: toggleReminder }),
     useToggleLiveTvFollow: idleMutation,
@@ -110,16 +118,19 @@ function watched() {
 }
 
 function renderPage() {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+  const queryClient = new QueryClient();
+  const ui = () => (
+    <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={["/tv/sports"]}>
         <Routes>
           <Route path="/tv/sports" element={<SportsHubPage />} />
           <Route path="/tv/watch/:channelId" element={<WatchProbe />} />
         </Routes>
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(ui());
+  return () => rerender(ui());
 }
 
 describe("SportsHubPage", () => {
@@ -133,7 +144,10 @@ describe("SportsHubPage", () => {
     features = [];
     follows = [];
     teams = [];
-    toggleReminder.mockClear();
+    reminders = [];
+    profileId = "alice";
+    baseUrl = "https://tv.example.com";
+    toggleReminder.mockReset();
     live = { now: LATER, updatedAt: 2, update: { awayScore: 7 } };
   });
 
@@ -362,5 +376,71 @@ describe("SportsHubPage", () => {
     expect(kc).toHaveLength(1);
     expect(kc[0]?.team.espnId).toBe("12");
     expect(kc[0]?.team.logo).toBe("https://example.test/kc.png");
+  });
+
+  it("resets revealed scores and closes the detail sheet on profile or gateway switch while keeping hide-scores", () => {
+    setSportsHideScores(true);
+    const update = renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reveal scores of Penguins at Flyers" }));
+    expect(screen.getByText("7")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Penguins 7, Flyers 2/ }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    profileId = "bob";
+    update();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("7")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Reveal scores of Penguins at Flyers" }),
+    ).toBeTruthy();
+
+    // Also resets when switching gateways under the same profile.
+    fireEvent.click(screen.getByRole("button", { name: "Reveal scores of Penguins at Flyers" }));
+    expect(screen.getByText("7")).toBeTruthy();
+    baseUrl = "https://tv-2.example.com";
+    update();
+    expect(screen.queryByText("7")).toBeNull();
+  });
+
+  it("recognizes programme and alias reminders and removes all matches without double-toggling", () => {
+    schedule.game = {
+      ...game,
+      state: "pre",
+      startUtc: "2026-12-21T21:00:00Z",
+      aliases: ["prog:alias-1"],
+    };
+    live.update = { state: "pre" };
+    channels = [channel(0, "linear", "ESPN")];
+    const matchA: UserReminderDto = {
+      kind: "game",
+      refId: "g1",
+      channelId: "100",
+      startUtc: schedule.game.startUtc,
+      title: schedule.game.title,
+    };
+    const matchB: UserReminderDto = {
+      kind: "programme",
+      refId: "prog:alias-1",
+      channelId: "100",
+      startUtc: schedule.game.startUtc,
+      title: schedule.game.title,
+    };
+    reminders = [matchA, matchB, matchA];
+    toggleReminder.mockImplementation(
+      (
+        target: UserReminderDto,
+        options?: { onSuccess?: (data: { etag: string; reminders: UserReminderDto[] }) => void },
+      ) => {
+        reminders = reminders.filter(
+          (item) => !(item.kind === target.kind && item.refId === target.refId),
+        );
+        options?.onSuccess?.({ etag: "r2", reminders });
+      },
+    );
+
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Remove reminder" }));
+    expect(toggleReminder.mock.calls.map((call) => call[0])).toEqual([matchA, matchB]);
   });
 });

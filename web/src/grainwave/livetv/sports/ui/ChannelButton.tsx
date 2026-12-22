@@ -4,8 +4,8 @@ import { Fragment, memo, useMemo } from "react";
 import { Link } from "react-router";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { sportsWatchState } from "../../player/sportsWatch";
-import type { SportsChannelKind, SportsTuneTarget } from "../tuneOrder";
+import { sportsWatchStateFromList, type SportsWatchList } from "../../player/sportsWatch";
+import type { SportsChannelKind } from "../tuneOrder";
 import { BOARD_FOCUS } from "./boardClasses";
 
 const KIND_LABELS: Record<SportsChannelKind, string> = {
@@ -21,10 +21,9 @@ export interface ChannelButtonProps {
   channelId: string;
   /** The numeric id to play, or null for a channel that the web player cannot open. */
   streamId: number | null;
-  /** The game or team this channel is for, and all of its channels in tune order: when the channel
-   * fails, the player offers the next one. Pass a stable array: the button is memoized. */
-  watchTitle: string;
-  tuneTargets: readonly SportsTuneTarget[];
+  /** The game or team this channel is for, and its pre-indexed channels in tune order: when the
+   * channel fails, the player offers the next one. Pass a stable list: the button is memoized. */
+  watchList: SportsWatchList;
   kind: SportsChannelKind;
   /** False under a header that already says the kind. Screen readers always hear it. */
   showKind?: boolean;
@@ -47,8 +46,7 @@ export interface ChannelButtonProps {
 export const ChannelButton = memo(function ChannelButton({
   channelId,
   streamId,
-  watchTitle,
-  tuneTargets,
+  watchList,
   kind,
   showKind = true,
   name,
@@ -61,8 +59,8 @@ export const ChannelButton = memo(function ChannelButton({
   className,
 }: ChannelButtonProps) {
   const state = useMemo(
-    () => sportsWatchState(watchTitle, tuneTargets, channelId),
-    [channelId, tuneTargets, watchTitle],
+    () => (streamId === null ? undefined : sportsWatchStateFromList(watchList, channelId)),
+    [channelId, streamId, watchList],
   );
   const channelNumber = String(number ?? "").trim();
   const facts = [station, expected ? EXPECTED : null, airing, programme];

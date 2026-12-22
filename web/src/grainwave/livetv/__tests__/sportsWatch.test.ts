@@ -6,8 +6,10 @@ import {
   MAX_SPORTS_WATCH_TARGETS,
   nextSportsWatchTarget,
   offersNextSportsChannel,
+  prepareSportsWatch,
   readSportsWatch,
   sportsWatchState,
+  sportsWatchStateFromList,
 } from "../player/sportsWatch";
 import { readWatchGroup, watchGroupState } from "../player/watchGroup";
 
@@ -56,6 +58,11 @@ describe("sportsWatchState and readSportsWatch", () => {
     expect(fromLast?.targets).toHaveLength(MAX_SPORTS_WATCH_TARGETS);
     expect(fromLast?.targets.some((t) => t.channelId === "boxd:65")).toBe(true);
     expect(nextSportsWatchTarget(fromLast, 65)).toBeNull();
+
+    const prepared = prepareSportsWatch("  Game  ", many);
+    expect(sportsWatchStateFromList(prepared, "boxd:55")).toEqual(
+      sportsWatchState("Game", many, "boxd:55"),
+    );
   });
 
   it("returns null for malformed or empty untrusted location state", () => {

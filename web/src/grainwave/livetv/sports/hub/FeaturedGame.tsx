@@ -6,6 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useSportsGameDetail } from "../../api/queries";
 import type { ScheduleGameDto } from "../../api/types";
+import { prepareSportsWatch } from "../../player/sportsWatch";
 import type { FeaturedGame as FeaturedPick, FeaturedReason } from "../hubSections";
 import { channelKind, channelStationLabel, isExpectedChannel, tuneOrder } from "../tuneOrder";
 import { BOARD_FOCUS } from "../ui/boardClasses";
@@ -56,6 +57,10 @@ export function FeaturedGame({
   const tuneTargets = useMemo(
     () => tuneOrder(channels ?? [], teamChannels),
     [channels, teamChannels],
+  );
+  const watchList = useMemo(
+    () => prepareSportsWatch(game.title, tuneTargets),
+    [game.title, tuneTargets],
   );
   const slots = watchSlots({
     channels,
@@ -108,8 +113,7 @@ export function FeaturedGame({
                 <ChannelButton
                   channelId={slot.channel.id}
                   streamId={slot.target.streamId}
-                  watchTitle={game.title}
-                  tuneTargets={tuneTargets}
+                  watchList={watchList}
                   kind={channelKind(slot.channel.source)}
                   name={slot.target.name}
                   number={slot.channel.num}

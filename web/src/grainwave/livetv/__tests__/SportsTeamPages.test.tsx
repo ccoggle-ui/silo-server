@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,11 +53,17 @@ function game(id: string, startsInHours: number, rest: Partial<ScheduleGameDto> 
 }
 
 let me: { features: string[] } | undefined;
+let baseUrl = "https://tv.example.com";
+let profileId = "alice";
 let follows: FollowedTeamDto[] = [];
 let teamPage: SportsTeamPageResponse | undefined;
 let teamError: Error | null = null;
 const toggleFollow = vi.fn();
 const refetchTeam = vi.fn();
+
+vi.mock("@/hooks/useCurrentProfile", () => ({
+  useCurrentProfile: () => ({ profile: { id: profileId } }),
+}));
 
 vi.mock("../api/queries", async (importOriginal) => {
   const idleQuery = () => ({
@@ -71,7 +77,7 @@ vi.mock("../api/queries", async (importOriginal) => {
   });
   return {
     ...(await importOriginal<typeof import("../api/queries")>()),
-    useLiveTvAccess: () => ({ baseUrl: "https://tv.example.com", me }),
+    useLiveTvAccess: () => ({ baseUrl, me }),
     useSportsTeams: () => ({
       ...idleQuery(),
       data: {
@@ -130,6 +136,8 @@ beforeEach(() => {
   window.localStorage.clear();
   setSportsHideScores(false);
   me = { features: ["sports.teams", "sports.teamChannels"] };
+  baseUrl = "https://tv.example.com";
+  profileId = "alice";
   follows = [];
   teamPage = undefined;
   teamError = null;
@@ -168,8 +176,10 @@ describe("SportsTeamsPage", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("tab", { name: "NHL" }));
     await user.keyboard("{ArrowLeft}");
-    expect(screen.getByRole("tab", { name: "NFL" }).getAttribute("aria-selected")).toBe("true");
-    expect(location().search).toBe("?league=nfl");
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "NFL" })).toHaveAttribute("aria-selected", "true");
+      expect(location().search).toBe("?league=nfl");
+    });
     expect(screen.queryByRole("link", { name: /Canadiens/ })).toBeNull();
   });
 
@@ -202,6 +212,11 @@ describe("SportsTeamsPage", () => {
     update();
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute("aria-label")).toMatch(/^Follow texas longhorns$/i);
+
+    // Switching profile clears kept unfollowed teams.
+    profileId = "bob";
+    update();
+    expect(screen.queryByRole("region", { name: "Other teams you follow" })).toBeNull();
   });
 
   it("opens the teams from upcoming games", () => {
@@ -277,5 +292,48 @@ describe("SportsTeamPage", () => {
     renderAt("/tv/sports/teams/nfl/12");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetchTeam).toHaveBeenCalledOnce();
+  });
+
+  it("drops duplicate channel ids on the team page, keeping the first", () => {
+    teamPage = {
+      team: chiefs,
+      channels: [
+        { id: "main:501", num: 501, name: "First Feed" },
+        { id: "main:501", num: 999, name: "Duplicate Feed" },
+        { id: "main:502", num: 502, name: "Second Feed" },
+      ],
+      games: [],
+    };
+    renderAt("/tv/sports/teams/nfl/12");
+    const links = within(screen.getByRole("region", { name: "Channels" })).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("aria-label"))).toEqual([
+      expect.stringMatching(/^Watch First Feed,/),
+      expect.stringMatching(/^Watch Second Feed,/),
+    ]);
+  });
+
+  it("resets revealed scores and closes the detail sheet on profile or gateway switch", () => {
+    setSportsHideScores(true);
+    teamPage = {
+      team: chiefs,
+      channels,
+      games: [game("live", -1, { state: "in", detail: "4:12 - 3rd" })],
+    };
+    const update = renderAt("/tv/sports/teams/nfl/12");
+    fireEvent.click(screen.getByRole("button", { name: /^Reveal scores of/ }));
+    expect(document.body.textContent).toMatch(/31/);
+    fireEvent.click(screen.getByRole("button", { name: /Patriots 24, Kansas City Chiefs 31/ }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    profileId = "bob";
+    update();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/4:12|3rd|31/);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Reveal scores of/ }));
+    expect(document.body.textContent).toMatch(/31/);
+    baseUrl = "https://tv-2.example.com";
+    update();
+    expect(document.body.textContent).not.toMatch(/31/);
   });
 });

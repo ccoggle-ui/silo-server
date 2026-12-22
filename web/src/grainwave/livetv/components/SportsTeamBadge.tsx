@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-/* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
-/* eslint-disable react-refresh/only-export-components -- the badge and the team, league, and follow helpers the Sports Hub surfaces share */
-import { useState } from "react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
 import { GatewayProblemError } from "../api/gatewayClient";
 import { useLiveTvFollows, useToggleLiveTvFollow } from "../api/queries";
 import type { FollowedTeamDto, ScheduleGameDto, ScheduleTeamDto } from "../api/types";
@@ -218,87 +214,3 @@ export function getTeamMonogram(abbr: string | undefined, name: string): string 
   const source = initials.length >= 2 ? initials : name.replace(/\s+/g, "");
   return source.toUpperCase().slice(0, 3) || "TBD";
 }
-
-const SIZE_CLASSES = {
-  sm: "size-7 rounded-md p-0.5 text-[0.5625rem]",
-  md: "size-10 rounded-lg p-1 text-xs",
-  lg: "size-14 rounded-xl p-1.5 text-sm",
-} as const;
-
-export interface SportsTeamBadgeProps {
-  name: string;
-  abbr?: string;
-  logo?: string;
-  size?: keyof typeof SIZE_CLASSES;
-  className?: string;
-}
-
-/** Decorative: always render the team's name or abbreviation next to it. */
-export function SportsTeamBadge({
-  name,
-  abbr,
-  logo,
-  size = "md",
-  className,
-}: SportsTeamBadgeProps) {
-  const [failedLogo, setFailedLogo] = useState<string | null>(null);
-  const showLogo = Boolean(logo) && failedLogo !== logo;
-
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "flex shrink-0 items-center justify-center overflow-hidden",
-        // Team logos are drawn for light backgrounds; dark ones vanish on the board.
-        showLogo ? "bg-white/90" : "bg-foreground/15 text-foreground",
-        SIZE_CLASSES[size],
-        className,
-      )}
-    >
-      {showLogo ? (
-        <img
-          src={logo}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onError={() => setFailedLogo(logo ?? null)}
-          className="size-full object-contain"
-        />
-      ) : (
-        <span className="leading-none font-bold tracking-tight select-none">
-          {getTeamMonogram(abbr, name)}
-        </span>
-      )}
-    </span>
-  );
-}
-
-export function hasScore(team: SportsTeam | undefined): boolean {
-  return team?.score !== undefined && team.score !== null && team.score !== "";
-}
-
-export function TeamScore({
-  team,
-  hidden,
-  className,
-}: {
-  team: SportsTeam;
-  hidden: boolean;
-  className?: string;
-}) {
-  if (hidden) {
-    return (
-      <span className={cn("text-muted-foreground font-bold", className)}>
-        <span aria-hidden="true">••</span>
-        <span className="sr-only">Score hidden</span>
-      </span>
-    );
-  }
-  return (
-    <span className={cn("font-bold tabular-nums", className)}>
-      {hasScore(team) ? team.score : "–"}
-    </span>
-  );
-}
-
-export default SportsTeamBadge;

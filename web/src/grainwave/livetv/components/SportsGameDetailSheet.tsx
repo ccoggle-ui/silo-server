@@ -23,7 +23,8 @@ import type {
 import { gameTeamPath } from "../sports/hub/followedTeams";
 import { RemindButton } from "../sports/hub/RemindButton";
 import { localDayOf } from "../sports/hubSections";
-import { isScoreHidden } from "../sports/spoiler";
+import { prepareSportsWatch } from "../player/sportsWatch";
+import { isScoreHidden, normalizeGameState } from "../sports/spoiler";
 import {
   channelKind,
   channelStationLabel,
@@ -53,6 +54,66 @@ import { useFollowToggle } from "../sports/ui/useFollowToggle";
 import { useReturnFocus } from "./useReturnFocus";
 
 const NO_TEAMS: SportsTeamDto[] = [];
+
+function gameStateRank(state: string): number {
+  switch (normalizeGameState(state)) {
+    case "unknown":
+      return 0;
+    case "pre":
+      return 1;
+    case "delayed":
+      return 2;
+    case "in":
+      return 3;
+    case "post":
+    case "postponed":
+    case "canceled":
+      return 4;
+  }
+}
+
+function resolveEffectiveGame(
+  parent: ScheduleGameDto,
+  detail: ScheduleGameDto | undefined,
+): ScheduleGameDto {
+  if (!detail) {
+    return parent;
+  }
+  const aliases = [
+    ...new Set([
+      ...(parent.aliases ?? []),
+      ...(detail.aliases ?? []),
+      ...(detail.id !== parent.id ? [detail.id] : []),
+    ]),
+  ];
+  if (gameStateRank(detail.state) > gameStateRank(parent.state)) {
+    return { ...detail, id: parent.id, aliases };
+  }
+  return aliases.length === (parent.aliases ?? []).length ? parent : { ...parent, aliases };
+}
+
+function shouldHideOdds(
+  game: ScheduleGameDto,
+  line: OddsLineDto,
+  scoresHidden: boolean,
+  nowMs: number,
+): boolean {
+  if (!scoresHidden) {
+    return false;
+  }
+  const asOfMs = Date.parse(line.asOfUtc);
+  const startMs = Date.parse(game.startUtc);
+  if (Number.isFinite(asOfMs) && Number.isFinite(startMs) && asOfMs <= startMs) {
+    return false;
+  }
+  if (isScoreHidden(game.state, true)) {
+    return true;
+  }
+  if (Number.isFinite(asOfMs) && Number.isFinite(startMs) && asOfMs > startMs) {
+    return true;
+  }
+  return !Number.isFinite(asOfMs) && Number.isFinite(startMs) && startMs <= nowMs;
+}
 
 export interface SportsGameDetailSheetProps {
   open: boolean;
@@ -141,6 +202,10 @@ function SheetBody({
     [hasTeamPages, teamsQuery.data],
   );
   const detail = detailQuery.data;
+  const effectiveGame = useMemo(
+    () => resolveEffectiveGame(game, detail?.game),
+    [detail?.game, game],
+  );
   const channels = detail?.channels;
   const tuneTargets = useMemo(
     () => tuneOrder(channels ?? [], hasTeamChannels),
@@ -158,17 +223,13 @@ function SheetBody({
     detail?.game.odds ??
     game.odds;
   // Odds from after the start tell who is ahead.
-  const odds =
-    line &&
-    isScoreHidden(game.state, hideScores && !isRevealed) &&
-    !(Date.parse(line.asOfUtc) <= Date.parse(game.startUtc))
-      ? undefined
-      : line;
+  const scoresHidden = hideScores && !isRevealed;
+  const odds = line && shouldHideOdds(effectiveGame, line, scoresHidden, nowMs) ? undefined : line;
   const injuredTeams =
     enrichment?.injuries.state === "ok"
       ? enrichment.injuries.teams.filter((team) => team.entries.length > 0)
       : [];
-  const teams = [game.away, game.home].filter((team) => team !== undefined);
+  const teams = [effectiveGame.away, effectiveGame.home].filter((team) => team !== undefined);
 
   // The sheet opened at its channel list before there was one to scroll to.
   const isLoadingChannels = detailQuery.isLoading;
@@ -183,10 +244,10 @@ function SheetBody({
     <>
       <BoardDialogHeader>
         <SheetTitle
-          style={fitWord(matchupTitle(game, true))}
+          style={fitWord(matchupTitle(effectiveGame, true))}
           className="board-fit leading-tight font-bold tracking-wide uppercase"
         >
-          {matchupTitle(game, true)}
+          {matchupTitle(effectiveGame, true)}
         </SheetTitle>
       </BoardDialogHeader>
       <div className="overlay-scroll min-h-0 flex-1 scroll-pt-14 overflow-y-auto overscroll-contain px-[min(1rem,5vw)] pt-4 pb-8">
@@ -194,16 +255,16 @@ function SheetBody({
           <div className="space-y-2">
             <div className="bg-(--board-panel)">
               <Scoreboard
-                game={game}
-                hideScores={hideScores && !isRevealed}
+                game={effectiveGame}
+                hideScores={scoresHidden}
                 nowMs={nowMs}
                 tz={tz}
                 today={today}
-                teamPath={(team) => gameTeamPath(game.league, team, catalogue)}
+                teamPath={(team) => gameTeamPath(effectiveGame.league, team, catalogue)}
                 onFollowLink={onClose}
               />
               <SheetDescription className="flex flex-wrap gap-x-4 gap-y-1 px-3 py-2.5 text-base leading-snug">
-                <span>{formatDateTime(game.startUtc, tz)}</span>
+                <span>{formatDateTime(effectiveGame.startUtc, tz)}</span>
                 {venue ? (
                   <span className="flex min-w-0 items-start gap-1.5">
                     <MapPin className="mt-1 size-4 shrink-0" aria-hidden="true" />
@@ -213,15 +274,15 @@ function SheetBody({
               </SheetDescription>
             </div>
             <RevealRow
-              game={game}
+              game={effectiveGame}
               hideScores={hideScores}
               isRevealed={isRevealed}
               onRevealedChange={onRevealedChange}
             />
-            {canRemind(game, nowMs) ? (
+            {canRemind(effectiveGame, nowMs) ? (
               <RemindButton
                 baseUrl={baseUrl}
-                game={game}
+                game={effectiveGame}
                 channelId={channels ? (tuneTargets[0]?.streamId ?? null) : undefined}
               />
             ) : null}
@@ -230,7 +291,7 @@ function SheetBody({
                 {teams.map((team, index) => (
                   <FollowButton
                     key={index}
-                    {...follows.buttonProps(game.league, team)}
+                    {...follows.buttonProps(effectiveGame.league, team)}
                     variant="named"
                     shownName={teamShortName(team)}
                     className="@max-[10.5rem]/sheet:flex-col"
@@ -268,7 +329,7 @@ function SheetBody({
               </BoardSection>
             ) : channels && channels.length > 0 ? (
               <GameChannels
-                game={game}
+                game={effectiveGame}
                 channels={channels}
                 tuneTargets={tuneTargets}
                 teamChannels={hasTeamChannels}
@@ -280,7 +341,7 @@ function SheetBody({
               <BoardSection title="Channels">
                 <BoardNote>
                   No channel found for this game yet.
-                  {game.availability === "pending"
+                  {effectiveGame.availability === "pending"
                     ? " Channels are matched closer to the start time."
                     : null}
                 </BoardNote>
@@ -288,9 +349,11 @@ function SheetBody({
             )}
           </div>
 
-          {odds ? <OddsSection line={odds} game={game} tz={tz} /> : null}
-          <BroadcastsSection game={game} broadcasts={detail?.broadcasts ?? []} />
-          {injuredTeams.length > 0 ? <InjuriesSection game={game} teams={injuredTeams} /> : null}
+          {odds ? <OddsSection line={odds} game={effectiveGame} tz={tz} /> : null}
+          <BroadcastsSection game={effectiveGame} broadcasts={detail?.broadcasts ?? []} />
+          {injuredTeams.length > 0 ? (
+            <InjuriesSection game={effectiveGame} teams={injuredTeams} />
+          ) : null}
           {enrichmentQuery.isLoading && !odds ? (
             <Skeleton aria-hidden="true" className="h-24 w-full rounded-none" />
           ) : null}
@@ -326,10 +389,25 @@ function GameChannels({
   tz: string;
   today: string;
 }) {
-  const groups = useMemo(() => {
-    const unique = [...new Map(channels.map((channel) => [channel.id, channel])).values()];
-    return groupChannelsByKind(rankChannelsByTuneOrder(unique, tuneTargets));
+  const ordered = useMemo(() => {
+    const seen = new Set<string>();
+    const unique = channels.filter((channel) => {
+      if (seen.has(channel.id)) {
+        return false;
+      }
+      seen.add(channel.id);
+      return true;
+    });
+    return rankChannelsByTuneOrder(unique, tuneTargets);
   }, [channels, tuneTargets]);
+  const groups = useMemo(
+    () => (teamChannels ? groupChannelsByKind(ordered) : null),
+    [ordered, teamChannels],
+  );
+  const watchList = useMemo(
+    () => prepareSportsWatch(game.title, tuneTargets),
+    [game.title, tuneTargets],
+  );
   const streamIds = useMemo(
     () => new Map(tuneTargets.map((target) => [target.channelId, target.streamId])),
     [tuneTargets],
@@ -342,8 +420,7 @@ function GameChannels({
     return {
       channelId: channel.id,
       streamId: streamIds.get(channel.id) ?? null,
-      watchTitle: game.title,
-      tuneTargets,
+      watchList,
       kind: channelKind(channel.source),
       showKind: false,
       name: name || channel.title,
@@ -363,6 +440,9 @@ function GameChannels({
     };
   };
 
+  if (!groups) {
+    return <ChannelSection title="Channels" channels={ordered.map(toItem)} pinTitle />;
+  }
   return groups.map((group) => (
     <ChannelSection
       key={group.kind}

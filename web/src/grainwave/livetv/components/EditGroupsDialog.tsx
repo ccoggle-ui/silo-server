@@ -2,6 +2,7 @@
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
 import {
   type KeyboardEvent as ReactKeyboardEvent,
+  type MutableRefObject,
   useEffect,
   useMemo,
   useRef,
@@ -17,6 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useCurrentProfile } from "@/hooks/useCurrentProfile";
 import type { ChannelDto, ChannelGroupDto } from "../api/types";
 import { mergeGroupOrder, orderGroups } from "../prefs/channelOrder";
 import {
@@ -37,24 +39,33 @@ export interface ChannelGroupEditorProps {
   /** Raw groups from the gateway, before renaming or filtering. */
   rawGroups: readonly ChannelGroupDto[];
   channels: readonly ChannelDto[];
+  /** Current gateway URL, used with the active profile to reset an in-progress rename on switch. */
+  baseUrl?: string | null;
   /** Shows the section heading used in Live TV Settings. */
   showHeading?: boolean;
   listClassName?: string;
   onDraggingChange?: (dragging: boolean) => void;
   onEditingChange?: (editing: boolean) => void;
+  cancelEditRef?: MutableRefObject<(() => void) | null>;
 }
 
 /**
  * Reorders, renames, and hides channel groups on this device. Shared between Live TV Settings
  * and the Edit groups dialog.
  */
-export function ChannelGroupEditor({
+export function ChannelGroupEditor(props: ChannelGroupEditorProps) {
+  const { profile } = useCurrentProfile();
+  return <ChannelGroupEditorInner key={`${profile?.id ?? ""}|${props.baseUrl ?? ""}`} {...props} />;
+}
+
+function ChannelGroupEditorInner({
   rawGroups,
   channels,
   showHeading = false,
   listClassName,
   onDraggingChange,
   onEditingChange,
+  cancelEditRef,
 }: ChannelGroupEditorProps) {
   const { preferences, update } = useGuidePreferences();
   const { hiddenGroupIds, groupOrder, groupNames } = preferences;
@@ -66,6 +77,30 @@ export function ChannelGroupEditor({
   useEffect(() => {
     onEditingChange?.(editingGroupId !== null);
   }, [editingGroupId, onEditingChange]);
+
+  useEffect(
+    () => () => {
+      onEditingChange?.(false);
+      onDraggingChange?.(false);
+    },
+    [onDraggingChange, onEditingChange],
+  );
+
+  useEffect(() => {
+    if (!cancelEditRef) {
+      return;
+    }
+    cancelEditRef.current =
+      editingGroupId === null
+        ? null
+        : () => {
+            returnFocusGroupIdRef.current = editingGroupId;
+            setEditingGroupId(null);
+          };
+    return () => {
+      cancelEditRef.current = null;
+    };
+  }, [cancelEditRef, editingGroupId]);
 
   useEffect(() => {
     if (editingGroupId !== null || returnFocusGroupIdRef.current === null) {
@@ -163,6 +198,15 @@ export function ChannelGroupEditor({
     update({ hiddenGroupIds: [], groupOrder: [], groupNames: {} });
   };
 
+  const handleRenameEscape = (event: ReactKeyboardEvent, groupId: number) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      event.nativeEvent.stopImmediatePropagation();
+      cancelRename(groupId);
+    }
+  };
+
   const handleInputKeyDown = (
     event: ReactKeyboardEvent<HTMLInputElement>,
     item: GroupEditorItem,
@@ -171,11 +215,8 @@ export function ChannelGroupEditor({
       event.preventDefault();
       event.stopPropagation();
       saveRename(item);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      event.nativeEvent.stopImmediatePropagation();
-      cancelRename(item.groupId);
+    } else {
+      handleRenameEscape(event, item.groupId);
     }
   };
 
@@ -245,6 +286,7 @@ export function ChannelGroupEditor({
                   size="icon-sm"
                   aria-label={`Save name for ${item.name}`}
                   onClick={() => saveRename(item)}
+                  onKeyDown={(event) => handleRenameEscape(event, item.groupId)}
                 >
                   <Check className="size-4" aria-hidden="true" />
                 </Button>
@@ -254,6 +296,7 @@ export function ChannelGroupEditor({
                   size="icon-sm"
                   aria-label={`Cancel renaming ${item.name}`}
                   onClick={() => cancelRename(item.groupId)}
+                  onKeyDown={(event) => handleRenameEscape(event, item.groupId)}
                 >
                   <X className="size-4" aria-hidden="true" />
                 </Button>
@@ -312,12 +355,20 @@ export interface EditGroupsDialogProps {
   /** Raw groups from the gateway, before renaming or filtering. */
   groups: readonly ChannelGroupDto[];
   channels: readonly ChannelDto[];
+  baseUrl?: string | null;
 }
 
-export function EditGroupsDialog({ open, onOpenChange, groups, channels }: EditGroupsDialogProps) {
+export function EditGroupsDialog({
+  open,
+  onOpenChange,
+  groups,
+  channels,
+  baseUrl,
+}: EditGroupsDialogProps) {
   const returnFocus = useReturnFocus();
   const isDraggingRef = useRef(false);
   const isEditingRef = useRef(false);
+  const cancelEditRef = useRef<(() => void) | null>(null);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -328,6 +379,7 @@ export function EditGroupsDialog({ open, onOpenChange, groups, channels }: EditG
           // Escape cancels an active drag or inline rename before closing the dialog.
           if (isDraggingRef.current || isEditingRef.current) {
             event.preventDefault();
+            cancelEditRef.current?.();
           }
         }}
       >
@@ -341,7 +393,9 @@ export function EditGroupsDialog({ open, onOpenChange, groups, channels }: EditG
         <ChannelGroupEditor
           rawGroups={groups}
           channels={channels}
+          baseUrl={baseUrl}
           listClassName="min-h-52 flex-[1_1_0px]"
+          cancelEditRef={cancelEditRef}
           onDraggingChange={(dragging) => {
             isDraggingRef.current = dragging;
           }}

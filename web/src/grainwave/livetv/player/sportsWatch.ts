@@ -18,6 +18,13 @@ export interface SportsWatchLocationState {
   sportsWatch: SportsWatchContext;
 }
 
+/** Pre-normalized and indexed target list shared by a game's channel links. */
+export interface SportsWatchList {
+  readonly gameTitle: string;
+  readonly targets: readonly SportsTuneTarget[];
+  readonly indexById: ReadonlyMap<string, number>;
+}
+
 function normalizeTarget(raw: unknown): SportsTuneTarget | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return null;
@@ -47,22 +54,67 @@ function normalizeTarget(raw: unknown): SportsTuneTarget | null {
     : { channelId, streamId, name, teamarr, source, confirmed };
 }
 
-function capTargets(
+function capTargetsAt(
   targets: readonly SportsTuneTarget[],
-  chosenChannelId?: string,
+  chosenIndex: number,
 ): SportsTuneTarget[] {
   if (targets.length <= MAX_SPORTS_WATCH_TARGETS) {
     return [...targets];
   }
-  const chosenIndex = chosenChannelId
-    ? targets.findIndex((target) => target.channelId === chosenChannelId)
-    : -1;
   if (chosenIndex < 0) {
     return targets.slice(0, MAX_SPORTS_WATCH_TARGETS);
   }
   // Keep the chosen target and as many subsequent fallback channels as fit within the cap.
   const start = Math.min(chosenIndex, targets.length - MAX_SPORTS_WATCH_TARGETS);
   return targets.slice(start, start + MAX_SPORTS_WATCH_TARGETS);
+}
+
+function capTargets(
+  targets: readonly SportsTuneTarget[],
+  chosenChannelId?: string,
+): SportsTuneTarget[] {
+  const chosenIndex = chosenChannelId
+    ? targets.findIndex((target) => target.channelId === chosenChannelId)
+    : -1;
+  return capTargetsAt(targets, chosenIndex);
+}
+
+/** Normalizes and indexes tune targets once so many channel buttons can share them. */
+export function prepareSportsWatch(
+  gameTitle: string,
+  targets: readonly SportsTuneTarget[],
+): SportsWatchList {
+  const normalized: SportsTuneTarget[] = [];
+  const indexById = new Map<string, number>();
+  for (const target of targets) {
+    const clean = normalizeTarget(target);
+    if (clean) {
+      if (!indexById.has(clean.channelId)) {
+        indexById.set(clean.channelId, normalized.length);
+      }
+      normalized.push(clean);
+    }
+  }
+  return { gameTitle: gameTitle.trim(), targets: normalized, indexById };
+}
+
+/** Builds router location state for one channel from a prepared target list in O(min(n, 50)). */
+export function sportsWatchStateFromList(
+  list: SportsWatchList,
+  chosenChannelId?: string,
+): SportsWatchLocationState {
+  const trimmedChosen = chosenChannelId?.trim() || undefined;
+  const chosenIndex = trimmedChosen !== undefined ? (list.indexById.get(trimmedChosen) ?? -1) : -1;
+  const capped =
+    list.targets.length <= MAX_SPORTS_WATCH_TARGETS
+      ? (list.targets as SportsTuneTarget[])
+      : capTargetsAt(list.targets, chosenIndex);
+  return {
+    sportsWatch:
+      trimmedChosen !== undefined
+        ? { gameTitle: list.gameTitle, targets: capped, currentChannelId: trimmedChosen }
+        : { gameTitle: list.gameTitle, targets: capped },
+  };
 }
 
 /**
@@ -74,21 +126,7 @@ export function sportsWatchState(
   targets: readonly SportsTuneTarget[],
   chosenChannelId?: string,
 ): SportsWatchLocationState {
-  const trimmedChosen = chosenChannelId?.trim() || undefined;
-  const normalized: SportsTuneTarget[] = [];
-  for (const target of targets) {
-    const clean = normalizeTarget(target);
-    if (clean) {
-      normalized.push(clean);
-    }
-  }
-  const capped = capTargets(normalized, trimmedChosen);
-  return {
-    sportsWatch:
-      trimmedChosen !== undefined
-        ? { gameTitle: gameTitle.trim(), targets: capped, currentChannelId: trimmedChosen }
-        : { gameTitle: gameTitle.trim(), targets: capped },
-  };
+  return sportsWatchStateFromList(prepareSportsWatch(gameTitle, targets), chosenChannelId);
 }
 
 /** Defensively parses `sportsWatch` from untrusted router `location.state`. */

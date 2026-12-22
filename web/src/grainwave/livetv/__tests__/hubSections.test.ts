@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { FollowedTeamDto, ScheduleGameDto, SportsTeamDto } from "../api/types";
 import {
+  buildFollowedTeamTiles,
   buildHubSections,
   leaguePriorityRank,
   liveAndUpcomingGames,
@@ -260,6 +261,22 @@ describe("buildHubSections", () => {
       { id: "12", isLive: false, gameId: "g-upnext-followed" },
       { id: "23", isLive: false, gameId: null },
     ]);
+    expect(
+      buildFollowedTeamTiles({
+        games: [
+          gLiveFollowed,
+          gLiveOther,
+          gUpNextFollowed,
+          gTodayUpcoming,
+          gTodayFinal,
+          gTodayPostponed,
+          gTomorrow,
+        ],
+        followedTeams,
+        nowMs: NOW,
+        teams: [penguinsTeam, chiefsTeam],
+      }),
+    ).toEqual(sections.yourTeams);
   });
 
   it("orders day games live, then upcoming, then finished/ended", () => {

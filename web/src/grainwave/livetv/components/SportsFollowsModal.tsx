@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { useSportsSchedule } from "../api/queries";
 import type { FollowedTeamDto } from "../api/types";
 import { BoardButton, BoardDialogHeader, BoardNote, BoardSection } from "../sports/ui/BoardKit";
+import { fitWord } from "../sports/ui/fitWord";
 import { FollowButton } from "../sports/ui/FollowButton";
 import { TeamLogoSlab } from "../sports/ui/TeamParts";
 import { useFollowToggle, useKeptFollows } from "../sports/ui/useFollowToggle";
@@ -163,19 +164,22 @@ function FollowsBody({
               return (
                 <li
                   key={followKey(follow)}
-                  className="bg-card flex max-w-full items-stretch gap-2 ps-3 text-base leading-tight"
+                  className="bg-card flex max-w-full flex-col items-stretch text-base leading-tight @max-[16rem]/follows:w-full @[16rem]/follows:flex-row @[16rem]/follows:gap-2 @[16rem]/follows:ps-3"
                 >
-                  <span className="text-muted-foreground shrink-0 self-center text-sm tracking-wide uppercase">
-                    {leagueLabel(follow.league)}
-                  </span>
-                  <span
-                    className={cn(
-                      "min-w-0 self-center py-2 font-bold wrap-anywhere capitalize",
-                      !isFollowed && "text-muted-foreground",
-                    )}
-                  >
-                    {name}
-                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-2 @[16rem]/follows:flex-row @[16rem]/follows:items-center @[16rem]/follows:gap-2 @[16rem]/follows:p-0">
+                    <span className="text-muted-foreground shrink-0 text-sm tracking-wide uppercase">
+                      {leagueLabel(follow.league)}
+                    </span>
+                    <span
+                      style={fitWord(name)}
+                      className={cn(
+                        "board-fit min-w-0 font-bold wrap-anywhere capitalize [--fit-max:1rem] [--fit-room:calc(100cqi-1.5rem)] @[16rem]/follows:py-2",
+                        !isFollowed && "text-muted-foreground",
+                      )}
+                    >
+                      {name}
+                    </span>
+                  </div>
                   <BoardButton
                     aria-label={`${isFollowed ? "Unfollow" : "Follow"} ${name}`}
                     aria-busy={isPending(follow)}
@@ -221,7 +225,7 @@ function FollowsBody({
           <Select value={league} onValueChange={setLeague}>
             <SelectTrigger
               aria-label="Filter teams by league"
-              className={cn(FIELD, "min-w-40 flex-[0_1_10rem]")}
+              className={cn(FIELD, "max-w-full min-w-[min(100%,10rem)] flex-[0_1_10rem]")}
             >
               <SelectValue />
             </SelectTrigger>
@@ -260,15 +264,20 @@ function FollowsBody({
           <>
             <ul className={TEAM_GRID}>
               {visibleTeams.map((entry) => (
-                <li key={entry.id} className="bg-card flex min-h-16 min-w-0 items-stretch">
-                  <TeamLogoSlab league={entry.league} team={entry.team} size={36} />
-                  <div className="min-w-0 flex-1 self-center py-2 ps-1 pe-2 leading-tight">
-                    <p className="text-lg leading-tight font-bold wrap-anywhere">
-                      {entry.team.name}
-                    </p>
-                    <p className="text-muted-foreground text-sm">{leagueLabel(entry.league)}</p>
+                <li key={entry.id} className="@container/tile min-w-0">
+                  <div className="bg-card flex min-h-16 flex-col items-stretch @[16rem]/tile:flex-row">
+                    <TeamLogoSlab league={entry.league} team={entry.team} size={36} />
+                    <div className="min-w-0 flex-1 px-3 py-2 leading-tight @[16rem]/tile:self-center @[16rem]/tile:ps-1 @[16rem]/tile:pe-2">
+                      <p
+                        style={fitWord(entry.team.name)}
+                        className="board-fit leading-tight font-bold wrap-anywhere [--fit-max:1.125rem] [--fit-room:calc(100cqi-1.5rem)] @[16rem]/tile:[--fit-room:calc(100cqi-8.5rem)]"
+                      >
+                        {entry.team.name}
+                      </p>
+                      <p className="text-muted-foreground text-sm">{leagueLabel(entry.league)}</p>
+                    </div>
+                    <FollowButton {...buttonProps(entry.league, entry.team)} variant="icon" />
                   </div>
-                  <FollowButton {...buttonProps(entry.league, entry.team)} variant="icon" />
                 </li>
               ))}
             </ul>
@@ -289,12 +298,15 @@ function FollowsBody({
             the scoreboard abbreviation.
           </p>
           <div className="flex flex-wrap items-end gap-2">
-            <div className="flex-[0_1_10rem] space-y-1.5">
+            <div className="max-w-full min-w-0 flex-[0_1_10rem] space-y-1.5">
               <Label htmlFor="add-team-league" className="text-base">
                 League
               </Label>
               <Select value={newTeamLeague} onValueChange={setNewTeamLeague}>
-                <SelectTrigger id="add-team-league" className={cn(FIELD, "w-full min-w-40")}>
+                <SelectTrigger
+                  id="add-team-league"
+                  className={cn(FIELD, "w-full min-w-[min(100%,10rem)]")}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent className="sports-board rounded-none">

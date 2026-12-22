@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Loader2, RefreshCw, Trophy } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCurrentProfile } from "@/hooks/useCurrentProfile";
 import { cn } from "@/lib/utils";
 import {
   useLiveTvAccess,
@@ -11,7 +12,7 @@ import {
   useSportsSchedule,
   useSportsTeams,
 } from "../api/queries";
-import type { ScheduleGameDto, SportsTeamDto } from "../api/types";
+import type { MeResponse, ScheduleGameDto, SportsTeamDto } from "../api/types";
 import { SportsFollowsModal } from "../components/SportsFollowsModal";
 import { SportsGameDetailSheet } from "../components/SportsGameDetailSheet";
 import { leagueLabel, useTeamFollows } from "../components/SportsTeamBadge";
@@ -21,6 +22,7 @@ import { CalendarStrip, HubToolbar, type LeagueFilter } from "../sports/hub/HubH
 import { UpNext, YourTeams, type HubTextOptions } from "../sports/hub/TeamsRail";
 import { useTuneGame } from "../sports/hub/useTuneGame";
 import {
+  buildFollowedTeamTiles,
   buildHubSections,
   isGameFollowed,
   isGameInProgress,
@@ -61,6 +63,13 @@ function formatIsoDate(isoDate: string, options: Intl.DateTimeFormatOptions): st
 
 export function SportsHubPage() {
   const { baseUrl, me } = useLiveTvAccess();
+  const { profile } = useCurrentProfile();
+  return (
+    <SportsHubContent key={`${profile?.id ?? ""}|${baseUrl ?? ""}`} baseUrl={baseUrl} me={me} />
+  );
+}
+
+function SportsHubContent({ baseUrl, me }: { baseUrl: string | null; me: MeResponse | null }) {
   const tz = LOCAL_TIME_ZONE;
   const hasTeamPages = Boolean(me?.features?.includes("sports.teams"));
   const hasTeamChannels = Boolean(me?.features?.includes("sports.teamChannels"));
@@ -206,14 +215,13 @@ export function SportsHubPage() {
   // The league filter does not apply to the followed teams.
   const teamTiles = useMemo(
     () =>
-      buildHubSections({
+      buildFollowedTeamTiles({
         games,
         followedTeams: follows,
         nowMs,
-        today: todayIso,
         teams: catalogue,
-      }).yourTeams,
-    [catalogue, follows, games, nowMs, todayIso],
+      }),
+    [catalogue, follows, games, nowMs],
   );
   const otherDayGames = useMemo(
     () => (isToday ? [] : [...visibleGames].sort(sportsDayOrder(nowMs))),

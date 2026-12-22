@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
+import { useMemo } from "react";
 import { Loader2 } from "lucide-react";
 import { useSportsSchedule } from "../../api/queries";
 import type { FollowedTeamDto } from "../../api/types";
 import { followKey, leagueLabel } from "../../components/SportsTeamBadge";
 import { followedTeamName } from "../hub/followedTeams";
-import { buildHubSections } from "../hubSections";
+import { buildFollowedTeamTiles } from "../hubSections";
 import { BoardButton, BoardSection } from "../ui/BoardKit";
 import type { useFollowToggle } from "../ui/useFollowToggle";
 import { TEAM_GRID, TeamTileFrame } from "./TeamTile";
@@ -35,12 +36,15 @@ export function OtherTeams({
   onUnfollow,
 }: OtherTeamsProps) {
   const weekQuery = useSportsSchedule(baseUrl, { from: today, days: UPCOMING_DAYS, tz });
-  const tiles = buildHubSections({
-    games: weekQuery.data?.games ?? [],
-    followedTeams: follows,
-    nowMs,
-    today,
-  }).yourTeams;
+  const tiles = useMemo(
+    () =>
+      buildFollowedTeamTiles({
+        games: weekQuery.data?.games ?? [],
+        followedTeams: follows,
+        nowMs,
+      }),
+    [follows, nowMs, weekQuery.data?.games],
+  );
 
   return (
     <BoardSection title="Other teams you follow">

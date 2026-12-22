@@ -3,7 +3,12 @@ import { useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { OddsLineDto, ScheduleGameDto, SportsGameChannelDto } from "../api/types";
+import type {
+  OddsLineDto,
+  ScheduleGameDto,
+  SportsGameChannelDto,
+  UserReminderDto,
+} from "../api/types";
 
 const NOW = Date.parse("2026-12-21T20:00:00Z");
 
@@ -56,7 +61,11 @@ function channel(
 let features: string[] = [];
 let channels: SportsGameChannelDto[] = [];
 let odds: OddsLineDto | undefined;
+let parentGame: ScheduleGameDto = game;
+let detailGame: ScheduleGameDto = game;
+let reminders: UserReminderDto[] = [];
 const toggleFollow = vi.fn();
+const toggleReminder = vi.fn();
 
 vi.mock("../api/queries", async (importOriginal) => {
   const idleQuery = () => ({ data: undefined, isLoading: false, isError: false, refetch: vi.fn() });
@@ -73,7 +82,10 @@ vi.mock("../api/queries", async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import("../api/queries")>()),
     useLiveTvAccess: () => ({ baseUrl: "https://tv.example.com", me: { features } }),
-    useSportsGameDetail: () => ({ ...idleQuery(), data: { game, channels, broadcasts: [] } }),
+    useSportsGameDetail: () => ({
+      ...idleQuery(),
+      data: { game: detailGame, channels, broadcasts: [] },
+    }),
     useSportsGameEnrichment: () => ({
       ...idleQuery(),
       data: { injuries: { state: "ok", teams: [] }, odds: { state: "ok", line: odds } },
@@ -93,8 +105,8 @@ vi.mock("../api/queries", async (importOriginal) => {
         ],
       },
     }),
-    useLiveTvReminders: idleQuery,
-    useToggleLiveTvReminder: () => ({ isPending: false, mutate: vi.fn() }),
+    useLiveTvReminders: () => ({ ...idleQuery(), data: { etag: "r1", reminders } }),
+    useToggleLiveTvReminder: () => ({ isPending: false, mutate: toggleReminder }),
     useLiveTvFollows: () => ({
       ...idleQuery(),
       data: { etag: "1", follows: [{ league: "nfl", teamKey: "17" }] },
@@ -110,7 +122,7 @@ function Probe() {
   return <output>{JSON.stringify({ pathname, state })}</output>;
 }
 
-function Harness({ hideScores }: { hideScores: boolean }) {
+function Harness({ hideScores, nowMs }: { hideScores: boolean; nowMs: number }) {
   const [isRevealed, setIsRevealed] = useState(false);
   return (
     <SportsGameDetailSheet
@@ -118,8 +130,8 @@ function Harness({ hideScores }: { hideScores: boolean }) {
       onOpenChange={vi.fn()}
       baseUrl="https://tv.example.com"
       tz="UTC"
-      game={game}
-      nowMs={NOW}
+      game={parentGame}
+      nowMs={nowMs}
       hideScores={hideScores}
       isRevealed={isRevealed}
       onRevealedChange={(_, revealed) => setIsRevealed(revealed)}
@@ -127,11 +139,11 @@ function Harness({ hideScores }: { hideScores: boolean }) {
   );
 }
 
-function renderSheet({ hideScores = false } = {}) {
+function renderSheet({ hideScores = false, nowMs = NOW } = {}) {
   render(
     <MemoryRouter initialEntries={["/tv/sports"]}>
       <Routes>
-        <Route path="/tv/sports" element={<Harness hideScores={hideScores} />} />
+        <Route path="/tv/sports" element={<Harness hideScores={hideScores} nowMs={nowMs} />} />
         <Route path="*" element={<Probe />} />
       </Routes>
     </MemoryRouter>,
@@ -149,7 +161,11 @@ describe("SportsGameDetailSheet", () => {
     features = ["sports.teams", "sports.teamChannels"];
     channels = [];
     odds = undefined;
+    parentGame = game;
+    detailGame = game;
+    reminders = [];
     toggleFollow.mockClear();
+    toggleReminder.mockClear();
   });
 
   it("lists the channels by kind, each in tune order", () => {
@@ -276,5 +292,100 @@ describe("SportsGameDetailSheet", () => {
       league: "nfl",
       teamKey: "kansas city chiefs",
     });
+  });
+
+  it("shows one Channels list in tune order without sports.teamChannels", () => {
+    features = [];
+    channels = [
+      channel(4, "team", "Chiefs TV"),
+      channel(3, "linear", "NBC"),
+      channel(1, "linear", "FOX 4"),
+      channel(2, "teamarr", "NE @ KC"),
+    ];
+    renderSheet();
+    const watchOn = screen.getByRole("region", { name: "Watch on" });
+    expect(
+      within(watchOn)
+        .getAllByRole("heading")
+        .map((heading) => heading.textContent),
+    ).toEqual(["Channels"]);
+    expect(linkNames("Channels")).toEqual([
+      expect.stringMatching(/^Watch NE @ KC,/),
+      expect.stringMatching(/^Watch FOX 4,/),
+      expect.stringMatching(/^Watch NBC,/),
+      expect.stringMatching(/^Watch Chiefs TV,/),
+    ]);
+  });
+
+  it("uses the fresher detail state for spoiler gating, reveal row, and live odds", () => {
+    parentGame = {
+      ...game,
+      state: "pre",
+      detail: undefined,
+      away: { ...game.away!, score: undefined },
+      home: { ...game.home!, score: undefined },
+    };
+    detailGame = game;
+    odds = { provider: "ESPN BET", details: "KC -9.5", asOfUtc: "2026-12-21T19:45:00Z" };
+
+    renderSheet({ hideScores: true });
+    expect(document.body.textContent).not.toMatch(/24|31|4:12|3rd|-9\.5/);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Reveal scores of/ }));
+    expect(document.body.textContent).toContain("31");
+    expect(document.body.textContent).toContain("KC -9.5");
+  });
+
+  it("hides post-start and unreadable-date odds once start time passes even while state says pre", () => {
+    parentGame = { ...game, state: "pre" };
+    detailGame = { ...game, state: "pre" };
+    odds = { provider: "ESPN BET", details: "KC -8.5", asOfUtc: "2026-12-21T18:30:00Z" };
+    const { unmount } = render(
+      <MemoryRouter initialEntries={["/tv/sports"]}>
+        <Harness hideScores={true} nowMs={NOW} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText("KC -8.5")).toBeNull();
+    unmount();
+
+    odds = { provider: "ESPN BET", details: "KC -7.5", asOfUtc: "not-a-date" };
+    renderSheet({ hideScores: true, nowMs: NOW });
+    expect(screen.queryByText("KC -7.5")).toBeNull();
+  });
+
+  it("does not let a stale detail query move the scoreboard backward", () => {
+    parentGame = game;
+    detailGame = {
+      ...game,
+      state: "in",
+      detail: "8:00 - 2nd",
+      away: { ...game.away!, score: 10 },
+      home: { ...game.home!, score: 14 },
+    };
+    renderSheet();
+    expect(screen.getByText("31")).toBeTruthy();
+    expect(screen.queryByText("14")).toBeNull();
+  });
+
+  it("recognizes and removes a programme alias reminder from the detail sheet", () => {
+    parentGame = {
+      ...game,
+      state: "pre",
+      startUtc: "2026-12-21T22:00:00Z",
+      aliases: ["espn:alias-1"],
+    };
+    detailGame = parentGame;
+    const existing: UserReminderDto = {
+      kind: "programme",
+      refId: "espn:alias-1",
+      channelId: "100",
+      startUtc: parentGame.startUtc,
+      title: parentGame.title,
+    };
+    reminders = [existing];
+    renderSheet();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove reminder" }));
+    expect(toggleReminder.mock.calls[0]?.[0]).toEqual(existing);
   });
 });

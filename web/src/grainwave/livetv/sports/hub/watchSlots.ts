@@ -35,8 +35,14 @@ export function watchSlots({
     }
     return channelCount > 0 ? [{ kind: "all", count: channelCount }] : [];
   }
+  const channelById = new Map<string, SportsGameChannelDto>();
+  for (const entry of channels) {
+    if (!channelById.has(entry.id)) {
+      channelById.set(entry.id, entry);
+    }
+  }
   const slots = tuneOrder(channels, gatewayRanked).flatMap((target): WatchSlot[] => {
-    const channel = channels.find((entry) => entry.id === target.channelId);
+    const channel = channelById.get(target.channelId);
     return channel ? [{ kind: "channel", target, channel }] : [];
   });
   return slots.length <= MAX_SLOTS

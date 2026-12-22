@@ -3,11 +3,13 @@ import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelDto, ChannelGroupDto } from "../api/types";
-import { EditGroupsDialog } from "../components/EditGroupsDialog";
+import { ChannelGroupEditor, EditGroupsDialog } from "../components/EditGroupsDialog";
 import { guidePreferencesKey, parseGuidePreferences } from "../prefs/guidePreferences";
 
+let profileId = "alice";
+
 vi.mock("@/hooks/useCurrentProfile", () => ({
-  useCurrentProfile: () => ({ profile: { id: "alice" } }),
+  useCurrentProfile: () => ({ profile: { id: profileId } }),
 }));
 
 const GROUPS: ChannelGroupDto[] = [
@@ -23,20 +25,27 @@ const CHANNELS: ChannelDto[] = [
   { id: 50, number: 500, name: "Game 1", groupId: 99 },
 ];
 
-function Harness() {
+function Harness({ baseUrl = "https://tv.example.com" }: { baseUrl?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" onClick={() => setOpen(true)}>
         Edit groups
       </button>
-      <EditGroupsDialog open={open} onOpenChange={setOpen} groups={GROUPS} channels={CHANNELS} />
+      <EditGroupsDialog
+        open={open}
+        onOpenChange={setOpen}
+        groups={GROUPS}
+        channels={CHANNELS}
+        baseUrl={baseUrl}
+      />
     </>
   );
 }
 
 describe("EditGroupsDialog", () => {
   beforeEach(() => {
+    profileId = "alice";
     window.localStorage.clear();
     vi.stubGlobal(
       "ResizeObserver",
@@ -114,5 +123,52 @@ describe("EditGroupsDialog", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(opener).toHaveFocus());
+  });
+
+  it.each(["Save name for News", "Cancel renaming News"])(
+    "cancels rename on Escape when focus is on %s, focuses Rename, and closes on second Escape",
+    async (buttonName) => {
+      render(<Harness />);
+      const opener = screen.getByRole("button", { name: "Edit groups" });
+      opener.focus();
+      fireEvent.click(opener);
+
+      const dialog = screen.getByRole("dialog", { name: "Edit groups" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Rename News" }));
+      const actionButton = within(dialog).getByRole("button", { name: buttonName });
+      actionButton.focus();
+      fireEvent.keyDown(actionButton, { key: "Escape" });
+
+      expect(screen.getByRole("dialog", { name: "Edit groups" })).toBeInTheDocument();
+      expect(within(dialog).queryByLabelText("Group name for News")).toBeNull();
+      const renameButton = within(dialog).getByRole("button", { name: "Rename News" });
+      await waitFor(() => expect(renameButton).toHaveFocus());
+
+      fireEvent.keyDown(renameButton, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() => expect(opener).toHaveFocus());
+    },
+  );
+
+  it("resets an active rename when the profile or gateway changes", () => {
+    const { rerender } = render(
+      <ChannelGroupEditor rawGroups={GROUPS} channels={CHANNELS} baseUrl="https://tv-a.example" />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Rename News" }));
+    expect(screen.getByLabelText("Group name for News")).toBeInTheDocument();
+
+    profileId = "bob";
+    rerender(
+      <ChannelGroupEditor rawGroups={GROUPS} channels={CHANNELS} baseUrl="https://tv-a.example" />,
+    );
+    expect(screen.queryByLabelText("Group name for News")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Rename News" }));
+    expect(screen.getByLabelText("Group name for News")).toBeInTheDocument();
+
+    rerender(
+      <ChannelGroupEditor rawGroups={GROUPS} channels={CHANNELS} baseUrl="https://tv-b.example" />,
+    );
+    expect(screen.queryByLabelText("Group name for News")).toBeNull();
   });
 });

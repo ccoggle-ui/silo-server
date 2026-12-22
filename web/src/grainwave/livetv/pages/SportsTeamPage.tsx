@@ -10,11 +10,16 @@ import { useSportsLive, useSportsTeam } from "../api/queries";
 import type { ScheduleGameDto, SportsTeamPageResponse } from "../api/types";
 import { SportsGameDetailSheet } from "../components/SportsGameDetailSheet";
 import { leagueLabel } from "../components/SportsTeamBadge";
+import { prepareSportsWatch } from "../player/sportsWatch";
 import { FeaturedGame } from "../sports/hub/FeaturedGame";
 import { isGameInProgress, liveAndUpcomingGames, localDayOf } from "../sports/hubSections";
 import { TeamHeader } from "../sports/teams/TeamHeader";
 import { TeamPagesGate } from "../sports/teams/TeamPagesGate";
-import { channelStationLabel, teamChannelToTuneTarget } from "../sports/tuneOrder";
+import {
+  channelStationLabel,
+  teamChannelToTuneTarget,
+  type SportsTuneTarget,
+} from "../sports/tuneOrder";
 import { GAME_GRID, GAME_GRID_ITEM } from "../sports/ui/boardClasses";
 import { BackLink, BoardButton, BoardNote, BoardNotice, BoardSection } from "../sports/ui/BoardKit";
 import { teamPaint } from "../sports/ui/boardPaint";
@@ -40,9 +45,15 @@ export function SportsTeamPage() {
   const { league = "", teamId = "" } = useParams();
   return (
     <TeamPagesGate>
-      {(access) => (
-        // A new team starts over: closed details, folded channels, hidden scores.
-        <TeamPage key={`${league}/${teamId}`} {...access} league={league} teamId={teamId} />
+      {({ baseUrl, hasTeamChannels, scopeKey }) => (
+        // A new profile, gateway, or team starts over: closed details, folded channels, hidden scores.
+        <TeamPage
+          key={`${scopeKey}|${league}/${teamId}`}
+          baseUrl={baseUrl}
+          hasTeamChannels={hasTeamChannels}
+          league={league}
+          teamId={teamId}
+        />
       )}
     </TeamPagesGate>
   );
@@ -156,26 +167,51 @@ function TeamContent({
   const liveGame = nextGames.find((game) => isGameInProgress(game, nowMs));
   const upcomingGames = nextGames.filter((game) => game !== liveGame);
 
-  const tuneTargets = useMemo(
-    () => channels.flatMap((channel) => teamChannelToTuneTarget(channel) ?? []),
-    [channels],
-  );
-  const tag = teamPaint(team.league, team).slab;
-  const channelItems = channels.map((channel): ChannelItem => {
-    const target = tuneTargets.find((entry) => entry.channelId === channel.id);
+  const uniqueChannels = useMemo(() => {
+    const seen = new Set<string>();
+    return channels.filter((channel) => {
+      if (seen.has(channel.id)) {
+        return false;
+      }
+      seen.add(channel.id);
+      return true;
+    });
+  }, [channels]);
+
+  const { watchList, streamIdByChannelId } = useMemo(() => {
+    const targets: SportsTuneTarget[] = [];
+    const streamIds = new Map<string, number>();
+    for (const channel of uniqueChannels) {
+      const target = teamChannelToTuneTarget(channel);
+      if (target) {
+        targets.push(target);
+        streamIds.set(target.channelId, target.streamId);
+      }
+    }
     return {
-      channelId: channel.id,
-      streamId: target?.streamId ?? null,
-      watchTitle: team.name,
-      tuneTargets,
-      kind: "team",
-      showKind: false,
-      name: channel.name.trim() || channel.label?.trim() || "Team channel",
-      number: channel.num,
-      station: channel.name.trim() ? channelStationLabel(channel) : null,
-      tag,
+      watchList: prepareSportsWatch(team.name, targets),
+      streamIdByChannelId: streamIds,
     };
-  });
+  }, [team.name, uniqueChannels]);
+
+  const tag = teamPaint(team.league, team).slab;
+  const channelItems = useMemo(
+    () =>
+      uniqueChannels.map(
+        (channel): ChannelItem => ({
+          channelId: channel.id,
+          streamId: streamIdByChannelId.get(channel.id) ?? null,
+          watchList,
+          kind: "team",
+          showKind: false,
+          name: channel.name.trim() || channel.label?.trim() || "Team channel",
+          number: channel.num,
+          station: channel.name.trim() ? channelStationLabel(channel) : null,
+          tag,
+        }),
+      ),
+    [streamIdByChannelId, tag, uniqueChannels, watchList],
+  );
 
   const openGame = useCallback(
     (game: ScheduleGameDto, section: "overview" | "channels" = "overview") => {

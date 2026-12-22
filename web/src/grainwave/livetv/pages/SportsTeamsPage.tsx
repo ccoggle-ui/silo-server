@@ -56,7 +56,11 @@ function filterTeams(teams: readonly SportsTeamDto[], filter: string): readonly 
 
 export function SportsTeamsPage() {
   useDocumentTitle("Sports teams");
-  return <TeamPagesGate>{({ baseUrl }) => <TeamBrowser baseUrl={baseUrl} />}</TeamPagesGate>;
+  return (
+    <TeamPagesGate>
+      {({ baseUrl, scopeKey }) => <TeamBrowser key={scopeKey} baseUrl={baseUrl} />}
+    </TeamPagesGate>
+  );
 }
 
 function TeamBrowser({ baseUrl }: { baseUrl: string | null }) {
@@ -100,13 +104,16 @@ function TeamBrowser({ baseUrl }: { baseUrl: string | null }) {
     [leagues, listed],
   );
 
-  const teams = league ? filterTeams(league.teams, filter) : [];
-  const otherMatches =
-    teams.length > 0
-      ? []
-      : leagues
-          .map((entry) => ({ ...entry, count: filterTeams(entry.teams, filter).length }))
-          .filter((entry) => entry.count > 0);
+  const teams = useMemo(() => (league ? filterTeams(league.teams, filter) : []), [filter, league]);
+  const otherMatches = useMemo(
+    () =>
+      teams.length > 0
+        ? []
+        : leagues
+            .map((entry) => ({ ...entry, count: filterTeams(entry.teams, filter).length }))
+            .filter((entry) => entry.count > 0),
+    [filter, leagues, teams.length],
+  );
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
