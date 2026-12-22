@@ -145,7 +145,7 @@ const ROOT_CLASSES: Record<HostMode, string> = {
 const CONTAINER_CLASSES: Record<HostMode, string> = {
   foreground:
     "relative flex h-full w-full overflow-hidden rounded-xl bg-black text-white select-none",
-  bar: "glass-dark border-border/70 pointer-events-auto grid w-full max-w-4xl grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-2xl border px-3 py-2.5 shadow-[0_24px_80px_-32px_rgba(0,0,0,0.7)] backdrop-blur-xl sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3 sm:px-4 sm:py-3",
+  bar: "glass-dark border-border/70 focus-visible:ring-ring/60 focus-visible:ring-2 focus-visible:outline-none pointer-events-auto grid w-full max-w-4xl grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-2xl border px-3 py-2.5 shadow-[0_24px_80px_-32px_rgba(0,0,0,0.7)] backdrop-blur-xl sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-3 sm:px-4 sm:py-3",
   hidden: "h-full w-full",
 };
 
@@ -225,6 +225,20 @@ export default function LiveTvPlaybackHost() {
     }
   }, [mode]);
 
+  // Leaving the player removes the control that had focus. Without this, Tab would carry on from
+  // the page, past a channel list that keeps loading rows, and not reach the bar.
+  const leftPlayerRef = useRef(false);
+  useEffect(() => {
+    if (mode === "foreground") {
+      leftPlayerRef.current = true;
+    } else if (mode === "bar" && leftPlayerRef.current) {
+      leftPlayerRef.current = false;
+      if (!document.activeElement || document.activeElement === document.body) {
+        containerRef.current?.focus({ preventScroll: true });
+      }
+    }
+  }, [mode]);
+
   // A picture-in-picture window without a stream would stay open and black.
   useEffect(() => {
     if (
@@ -252,7 +266,11 @@ export default function LiveTvPlaybackHost() {
       className={ROOT_CLASSES[mode]}
       style={mode === "foreground" ? (slotPosition ?? undefined) : undefined}
     >
-      <div ref={containerRef} className={CONTAINER_CLASSES[mode]}>
+      <div
+        ref={containerRef}
+        tabIndex={mode === "bar" ? -1 : undefined}
+        className={CONTAINER_CLASSES[mode]}
+      >
         <div className={STAGE_CLASSES[mode]}>
           <video
             ref={videoRef}

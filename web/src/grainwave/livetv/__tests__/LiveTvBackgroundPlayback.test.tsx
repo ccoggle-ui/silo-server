@@ -240,6 +240,20 @@ describe("Live TV background playback", () => {
     expect(hlsInstances[0]?.destroy).not.toHaveBeenCalled();
   });
 
+  it("moves lost focus to the background bar, but leaves focus the viewer moved", async () => {
+    await openWatchPage();
+    button("Back to Channels").focus();
+    await click(button("Back to Channels"));
+    expect(bar()).toContainElement(document.activeElement as HTMLElement);
+
+    await click(button("Watch"));
+    const link = screen.getByText("Leave");
+    link.focus();
+    await click(link);
+    expect(bar()).toBeInTheDocument();
+    expect(link).toHaveFocus();
+  });
+
   it("keeps a stream request that is still in flight when the viewer leaves", async () => {
     let answer!: (response: object) => void;
     gateway.issueHlsStream.mockImplementationOnce(
