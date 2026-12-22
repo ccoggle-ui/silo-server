@@ -26,6 +26,7 @@ import {
   selectZapChannels,
 } from "../prefs/channelOrder";
 import { useGuidePreferences } from "../prefs/guidePreferences";
+import type { SportsTuneTarget } from "../sports/tuneOrder";
 import { LiveTvBackgroundBar } from "./LiveTvBackgroundBar";
 import {
   isLiveTvSessionActive,
@@ -34,10 +35,11 @@ import {
   useLiveTvPlayback,
 } from "./LiveTvPlaybackContext";
 import { LiveTvPlayer } from "./LiveTvPlayer";
+import { readSportsWatch, sportsWatchState } from "./sportsWatch";
 import { useBackgroundIdleRelease, useIsDocumentHidden } from "./useBackgroundIdleRelease";
 import { useLiveStreamEngine, type LiveStreamEngine } from "./useLiveStreamEngine";
 import { useSlotPosition } from "./useSlotPosition";
-import { readWatchGroup } from "./watchGroup";
+import { readWatchGroup, watchGroupState } from "./watchGroup";
 
 function showErrorToast(message: string): void {
   toast.error(message);
@@ -121,11 +123,34 @@ function ForegroundControls({ engine, containerRef, baseUrl, channel }: Foregrou
     [toggleFavorite],
   );
 
+  const sportsWatch = useMemo(() => readSportsWatch(locationState), [locationState]);
+
   const handleSelectChannel = useCallback(
     (channelId: number) => {
       void navigate(`/tv/watch/${channelId}`, { replace: true });
     },
     [navigate],
+  );
+
+  const handleSelectSportsChannel = useCallback(
+    (target: SportsTuneTarget) => {
+      if (!sportsWatch) {
+        return;
+      }
+      const nextSports = sportsWatchState(
+        sportsWatch.gameTitle,
+        sportsWatch.targets,
+        target.channelId,
+      );
+      const nextState =
+        typeof locationState === "object" &&
+        locationState !== null &&
+        "liveTvGroup" in locationState
+          ? { ...watchGroupState(readWatchGroup(locationState)), ...nextSports }
+          : nextSports;
+      void navigate(`/tv/watch/${target.streamId}`, { replace: true, state: nextState });
+    },
+    [locationState, navigate, sportsWatch],
   );
 
   return (
@@ -143,7 +168,9 @@ function ForegroundControls({ engine, containerRef, baseUrl, channel }: Foregrou
       onSelectGroup={setChosenGroup}
       favoriteIds={favoriteIds}
       nowMap={nowMap}
+      sportsWatch={sportsWatch}
       onSelectChannel={handleSelectChannel}
+      onSelectSportsChannel={handleSelectSportsChannel}
       onToggleFavorite={handleToggleFavorite}
       onOpenMultiView={canUseMultiView(me) ? () => void navigate(MULTI_VIEW_PATH) : undefined}
       onBack={() => void navigate("/tv")}

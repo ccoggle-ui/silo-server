@@ -32,10 +32,16 @@ import { ChannelLogo } from "../components/ChannelLogo";
 import { LiveTvShortcutsDialog } from "../components/LiveTvShortcutsDialog";
 import { leaveFullscreen, useShortcutsHotkey } from "../components/useShortcutsHotkey";
 import { findChannelByNumber, type GroupFilter, stepZapChannel } from "../prefs/channelOrder";
+import type { SportsTuneTarget } from "../sports/tuneOrder";
 import { nextVariant, WEB_VARIANT_LADDER } from "./liveRetryPolicy";
 import { describeConnecting } from "./liveSession";
 import { useLiveTvPlayback } from "./LiveTvPlaybackContext";
 import { formatVariantLabel } from "./preferredVariant";
+import {
+  nextSportsWatchTarget,
+  offersNextSportsChannel,
+  type SportsWatchContext,
+} from "./sportsWatch";
 import type { LiveStreamEngine } from "./useLiveStreamEngine";
 
 const HUD_HIDE_DELAY_MS = 4_000;
@@ -63,7 +69,11 @@ export interface LiveTvPlayerProps {
   onSelectGroup: (group: GroupFilter) => void;
   favoriteIds: ReadonlySet<string>;
   nowMap: Record<string, NowEntryDto>;
+  /** Game tune order from Sports, for offering the next channel on a channel-specific failure. */
+  sportsWatch?: SportsWatchContext | null;
   onSelectChannel: (channelId: number) => void;
+  /** Plays the offered next channel for the current game while keeping the game state. */
+  onSelectSportsChannel?: (target: SportsTuneTarget) => void;
   onToggleFavorite: (channelId: number) => void;
   /** Undefined when this account cannot use multi-view. */
   onOpenMultiView: (() => void) | undefined;
@@ -127,7 +137,9 @@ export function LiveTvPlayer({
   onSelectGroup,
   favoriteIds,
   nowMap,
+  sportsWatch,
   onSelectChannel,
+  onSelectSportsChannel,
   onToggleFavorite,
   onOpenMultiView,
   onBack,
@@ -577,14 +589,29 @@ export function LiveTvPlayer({
   const statusMessage = describeConnecting(status, retryInfo, channel.name);
 
   const steppedFallbackVariant = nextVariant(activeVariant);
+  const fallbackHitsSameLimit =
+    (error?.reason === "audio_transcode_limit_reached" && steppedFallbackVariant === "aac") ||
+    (error?.reason === "transcode_limit_reached" &&
+      (steppedFallbackVariant === "p720_60" ||
+        steppedFallbackVariant === "p1080_30" ||
+        steppedFallbackVariant === "p720_30"));
   const canSuggestQualitySwitch =
     supportsVariants &&
     steppedFallbackVariant !== null &&
+    !fallbackHitsSameLimit &&
     (error?.reason === "audio_codec_unsupported" ||
       error?.reason === "transcode_limit_reached" ||
       error?.reason === "audio_transcode_limit_reached" ||
       error?.kind === "unexpected" ||
       error?.kind === "upstream_unavailable");
+
+  const offeredSportsChannel = useMemo(
+    () =>
+      offersNextSportsChannel(error)
+        ? nextSportsWatchTarget(sportsWatch ?? null, channel.id)
+        : null,
+    [channel.id, error, sportsWatch],
+  );
 
   const progressPct = currentProgramme ? getProgrammeProgressPercent(currentProgramme) : 0;
   const hasVisibleInfoBanner = showInfoBanner && Boolean(currentProgramme || nextProgramme);
@@ -649,6 +676,16 @@ export function LiveTvPlayer({
                   <RefreshCw className="h-4 w-4" />
                   Try Again
                 </button>
+                {offeredSportsChannel && onSelectSportsChannel && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectSportsChannel(offeredSportsChannel)}
+                    className="inline-flex max-w-full items-center gap-2 rounded-lg border border-white/20 bg-white/15 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/25"
+                  >
+                    <Play className="h-4 w-4 shrink-0 fill-current" aria-hidden="true" />
+                    <span className="truncate">Try {offeredSportsChannel.name}</span>
+                  </button>
+                )}
                 {canSuggestQualitySwitch && steppedFallbackVariant && (
                   <button
                     type="button"
