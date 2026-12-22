@@ -2,7 +2,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useOptionalAuth } from "@/hooks/useAuth";
 import { useCurrentProfile } from "@/hooks/useCurrentProfile";
-import { normalizeChannelIds } from "../prefs/channelOrder";
+import { MAX_FAVORITE_IDS, normalizeChannelIds } from "../prefs/channelOrder";
 import { discoverGatewayBaseUrl, type GatewayDiscoverySource } from "./discovery";
 import {
   addFollow,
@@ -266,9 +266,13 @@ export function useToggleLiveTvFavorite(baseUrl: string | null) {
       });
       const id = String(channelId);
       const existingIds = normalizeChannelIds(current.channelIds);
-      const nextIds = existingIds.includes(id)
-        ? existingIds.filter((item) => item !== id)
-        : [...existingIds, id];
+      const isFavorite = existingIds.includes(id);
+      if (!isFavorite && existingIds.length >= MAX_FAVORITE_IDS) {
+        throw new Error(
+          `You can have up to ${MAX_FAVORITE_IDS} favourites. Remove one to add another.`,
+        );
+      }
+      const nextIds = isFavorite ? existingIds.filter((item) => item !== id) : [...existingIds, id];
       return saveFavorites(baseUrl, nextIds, current.etag);
     },
     onSuccess: (data) => {

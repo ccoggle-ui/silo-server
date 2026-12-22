@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { GatewayProblemError } from "../api/gatewayClient";
 import type { SaveChannelListInput } from "../api/queries";
 import { normalizeChannelIds } from "./channelOrder";
@@ -41,9 +41,15 @@ export function useChannelListDraft<E>({
   const [conflict, setConflict] = useState<ChannelListConflict | null>(null);
 
   const base = draft?.base ?? current;
-  const savedIds = base ? normalizeChannelIds(base.channelIds) : [];
-  const ids = draft ? apply(savedIds, draft.edit) : savedIds;
-  const isDirty = draft !== null && ids.join("\n") !== savedIds.join("\n");
+  const savedIds = useMemo(() => (base ? normalizeChannelIds(base.channelIds) : []), [base]);
+  const ids = useMemo(
+    () => (draft ? apply(savedIds, draft.edit) : savedIds),
+    [apply, draft, savedIds],
+  );
+  const isDirty = useMemo(
+    () => draft !== null && ids.join("\n") !== savedIds.join("\n"),
+    [draft, ids, savedIds],
+  );
 
   const loadConflict = async () => {
     try {

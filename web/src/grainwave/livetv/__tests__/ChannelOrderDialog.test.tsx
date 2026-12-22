@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import {
   fetchChannelOrder,
   fetchFavorites,
@@ -10,7 +11,7 @@ import {
   saveFavorites,
 } from "../api/gatewayClient";
 import { ChannelOrderDialog } from "../components/ChannelOrderDialog";
-import type { GroupFilter } from "../prefs/channelOrder";
+import { type GroupFilter, MAX_CHANNEL_ORDER_IDS } from "../prefs/channelOrder";
 
 vi.mock("../api/gatewayClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/gatewayClient")>()),
@@ -33,7 +34,10 @@ const groups = [
 ];
 const conflictError = () => new GatewayProblemError({ status: 412 });
 
-function open(initialFilter: GroupFilter) {
+function open(
+  initialFilter: GroupFilter,
+  options: { channels?: typeof channels; groups?: typeof groups } = {},
+) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   render(
@@ -41,8 +45,8 @@ function open(initialFilter: GroupFilter) {
       <ChannelOrderDialog
         onClose={onClose}
         baseUrl={baseUrl}
-        channels={channels}
-        groups={groups}
+        channels={options.channels ?? channels}
+        groups={options.groups ?? groups}
         hiddenGroupIds={[]}
         initialFilter={initialFilter}
       />
@@ -186,5 +190,99 @@ describe("ChannelOrderDialog", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before Cancel discards unsaved edits", async () => {
+    const { onClose } = open("all");
+    fireEvent.click(await screen.findByRole("button", { name: "Move Three to top" }));
+    press("Cancel");
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("normalizes prefixed ids when counting removed favorites in a conflict", async () => {
+    open("all");
+    fireEvent.click(await screen.findByRole("button", { name: "Move Three to top" }));
+    vi.mocked(fetchFavorites).mockResolvedValue({
+      etag: "f9",
+      channelIds: ["boxd:1", "boxd:2", "boxd:3", "boxd:4", "4"],
+    });
+    vi.mocked(saveFavorites).mockRejectedValueOnce(conflictError());
+    press("Save");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("1 favorite in the other version would be removed");
+  });
+
+  it("blocks Save mine when merging a channel order onto a conflict exceeds the limit", async () => {
+    const errorToast = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const otherGroupIds = Array.from({ length: MAX_CHANNEL_ORDER_IDS }, (_, i) => i + 100);
+    const largeChannels = [
+      ...channels,
+      ...otherGroupIds.map((id) => ({ id, number: id, name: `Other ${id}`, groupId: 20 })),
+    ];
+    vi.mocked(fetchChannelOrder).mockResolvedValue({ etag: "o1", channelIds: ["1", "2"] });
+    const { onClose } = open(10, { channels: largeChannels });
+    fireEvent.click(await screen.findByRole("button", { name: "Move Three to top" }));
+
+    vi.mocked(fetchChannelOrder).mockResolvedValue({
+      etag: "o9",
+      channelIds: otherGroupIds.map(String),
+    });
+    vi.mocked(saveChannelOrder).mockRejectedValueOnce(conflictError());
+    press("Save");
+    fireEvent.click(await screen.findByRole("button", { name: "Save mine" }));
+
+    await waitFor(() =>
+      expect(errorToast).toHaveBeenCalledWith(expect.stringContaining("10,000 channels")),
+    );
+    expect(saveChannelOrder).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("does not block saving favorites when the channel order exceeds the limit", async () => {
+    const errorToast = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const otherGroupIds = Array.from({ length: MAX_CHANNEL_ORDER_IDS }, (_, i) => i + 100);
+    const largeChannels = [
+      ...channels,
+      ...otherGroupIds.map((id) => ({ id, number: id, name: `Other ${id}`, groupId: 20 })),
+    ];
+    vi.mocked(fetchChannelOrder).mockResolvedValue({
+      etag: "o1",
+      channelIds: otherGroupIds.map(String),
+    });
+    open(10, { channels: largeChannels });
+    fireEvent.click(await screen.findByRole("button", { name: "Move Three to top" }));
+
+    const favoritesTab = screen.getByRole("tab", { name: "Favorites" });
+    fireEvent.mouseDown(favoritesTab);
+    fireEvent.click(favoritesTab);
+    fireEvent.click(await screen.findByRole("button", { name: "Move Three to top" }));
+    vi.mocked(fetchFavorites).mockResolvedValue({ etag: "f9", channelIds: ["1", "2", "3"] });
+    vi.mocked(saveFavorites)
+      .mockRejectedValueOnce(conflictError())
+      .mockResolvedValueOnce({ etag: "f10", channelIds: ["3", "1", "2"] });
+    press("Save");
+    fireEvent.click(await screen.findByRole("button", { name: "Save mine" }));
+
+    await waitFor(() =>
+      expect(saveFavorites).toHaveBeenLastCalledWith(baseUrl, ["3", "1", "2"], "f9"),
+    );
+    expect(errorToast).not.toHaveBeenCalled();
+    expect(saveChannelOrder).not.toHaveBeenCalled();
+  });
+
+  it("says saving clears every group's saved order after Reset all groups", async () => {
+    open(10);
+    const resetAll = await screen.findByRole("button", { name: "Reset all groups" });
+    await waitFor(() => expect(resetAll).toBeEnabled());
+    fireEvent.click(resetAll);
+    vi.mocked(fetchChannelOrder).mockResolvedValue({ etag: "o9", channelIds: ["4", "2"] });
+    vi.mocked(saveChannelOrder).mockRejectedValueOnce(conflictError());
+    press("Save");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Saving yours clears the saved order of every group.");
   });
 });

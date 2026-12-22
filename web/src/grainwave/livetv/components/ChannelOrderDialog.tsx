@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
-import { type KeyboardEvent as ReactKeyboardEvent, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Loader2, RefreshCw, RotateCcw, Save, Search, X } from "lucide-react";
 import { toast } from "sonner";
@@ -46,6 +52,7 @@ import {
   fitChannelOrder,
   type GroupFilter,
   MAX_CHANNEL_ORDER_IDS,
+  normalizeChannelIds,
   replaceGroupOrder,
   sortByCustomOrder,
 } from "../prefs/channelOrder";
@@ -84,6 +91,10 @@ function showSuccessToast(message: string): void {
   toast.success(message);
 }
 
+function applyFavoriteEdit(_savedIds: string[], edit: string[]): string[] {
+  return edit;
+}
+
 function showErrorToast(message: string): void {
   toast.error(message);
 }
@@ -118,7 +129,7 @@ export function ChannelOrderDialog({
 
   const favorites = useChannelListDraft<string[]>({
     current: favoritesQuery.data,
-    apply: (_savedIds, edit) => edit,
+    apply: applyFavoriteEdit,
     save: saveFavorites.mutateAsync,
     reload: () =>
       queryClient.fetchQuery({
@@ -127,16 +138,27 @@ export function ChannelOrderDialog({
         staleTime: 0,
       }),
   });
-  const order = useChannelListDraft<OrderEdit>({
-    current: orderQuery.data,
-    apply: (savedIds, edit) => {
+  const applyOrderEdit = useCallback(
+    (savedIds: string[], edit: OrderEdit): string[] => {
       let ids = edit.cleared ? [] : savedIds;
       for (const [editedGroupId, groupIds] of edit.groups) {
         ids = replaceGroupOrder(ids, channels, editedGroupId, groupIds);
       }
       return fitChannelOrder(ids, channels);
     },
-    save: saveOrder.mutateAsync,
+    [channels],
+  );
+  const order = useChannelListDraft<OrderEdit>({
+    current: orderQuery.data,
+    apply: applyOrderEdit,
+    save: async (input) => {
+      if (input.channelIds.length > MAX_CHANNEL_ORDER_IDS) {
+        throw new Error(
+          `A channel order can hold ${MAX_CHANNEL_ORDER_IDS.toLocaleString()} channels. Reset the order of a large group and try again.`,
+        );
+      }
+      return saveOrder.mutateAsync(input);
+    },
     reload: () =>
       queryClient.fetchQuery({
         queryKey: liveTvKeys.channelOrder(baseUrl),
@@ -149,19 +171,33 @@ export function ChannelOrderDialog({
     () => new Map(channels.map((channel) => [String(channel.id), channel])),
     [channels],
   );
-  const favoriteItems = favorites.ids.map((id): ReorderItem => {
-    const channel = channelById.get(id);
-    return channel
-      ? toItem(channel)
-      : { id, name: `Channel ${id}`, detail: "Unavailable", dimmed: true };
-  });
-  const groupChannels = sortByCustomOrder(
-    channels.filter((channel) => channel.groupId === groupId),
-    order.ids,
+  const favoriteItems = useMemo(
+    () =>
+      favorites.ids.map((id): ReorderItem => {
+        const channel = channelById.get(id);
+        return channel
+          ? toItem(channel)
+          : { id, name: `Channel ${id}`, detail: "Unavailable", dimmed: true };
+      }),
+    [channelById, favorites.ids],
   );
-  const orderedIds = new Set(order.ids);
-  const isGroupCustomised = groupChannels.some((channel) => orderedIds.has(String(channel.id)));
-  const items = tab === "favorites" ? favoriteItems : groupChannels.map(toItem);
+  const groupChannels = useMemo(
+    () =>
+      sortByCustomOrder(
+        channels.filter((channel) => channel.groupId === groupId),
+        order.ids,
+      ),
+    [channels, groupId, order.ids],
+  );
+  const orderedIds = useMemo(() => new Set(order.ids), [order.ids]);
+  const isGroupCustomised = useMemo(
+    () => groupChannels.some((channel) => orderedIds.has(String(channel.id))),
+    [groupChannels, orderedIds],
+  );
+  const items = useMemo(
+    () => (tab === "favorites" ? favoriteItems : groupChannels.map(toItem)),
+    [favoriteItems, groupChannels, tab],
+  );
 
   const active = tab === "favorites" ? favorites : order;
   const activeQuery = tab === "favorites" ? favoritesQuery : orderQuery;
@@ -226,12 +262,6 @@ export function ChannelOrderDialog({
   };
 
   const runSave = async (save: () => Promise<boolean>) => {
-    if (order.isDirty && order.ids.length > MAX_CHANNEL_ORDER_IDS) {
-      showErrorToast(
-        `A channel order can hold ${MAX_CHANNEL_ORDER_IDS.toLocaleString()} channels. Reset the order of a large group and try again.`,
-      );
-      return;
-    }
     setIsSaving(true);
     try {
       if (await save()) {
@@ -470,6 +500,7 @@ export function ChannelOrderDialog({
                 conflict={active.conflict}
                 tab={tab}
                 draftIds={active.ids}
+                clearedAllGroups={tab === "channels" && Boolean(order.edit?.cleared)}
                 disabled={isSaving}
                 onSaveOver={() => void handleSaveOverConflict()}
                 onLoadLatest={active.discard}
@@ -485,7 +516,7 @@ export function ChannelOrderDialog({
           {isDirty ? (
             <span className="text-muted-foreground me-auto text-xs">Unsaved changes</span>
           ) : null}
-          <Button type="button" variant="outline" disabled={isSaving} onClick={onClose}>
+          <Button type="button" variant="outline" disabled={isSaving} onClick={requestClose}>
             Cancel
           </Button>
           <Button
@@ -527,6 +558,7 @@ interface ConflictNoticeProps {
   conflict: ChannelListConflict;
   tab: EditorTab;
   draftIds: readonly string[];
+  clearedAllGroups: boolean;
   disabled: boolean;
   onSaveOver: () => void;
   onLoadLatest: () => void;
@@ -537,6 +569,7 @@ function ConflictNotice({
   conflict,
   tab,
   draftIds,
+  clearedAllGroups,
   disabled,
   onSaveOver,
   onLoadLatest,
@@ -545,8 +578,8 @@ function ConflictNotice({
   const listName = tab === "favorites" ? "favorites" : "channel order";
   const kept = new Set(draftIds);
   const lostCount =
-    tab === "favorites"
-      ? (conflict.latest?.channelIds.filter((id) => !kept.has(id)).length ?? 0)
+    tab === "favorites" && conflict.latest
+      ? normalizeChannelIds(conflict.latest.channelIds).filter((id) => !kept.has(id)).length
       : 0;
 
   return (
@@ -563,7 +596,9 @@ function ConflictNotice({
             ? "The other version could not be loaded."
             : tab === "favorites"
               ? "Saving yours replaces the other version."
-              : "Saving yours replaces the order of the groups you edited."}
+              : clearedAllGroups
+                ? "Saving yours clears the saved order of every group."
+                : "Saving yours replaces the order of the groups you edited."}
           {lostCount > 0
             ? ` ${lostCount} ${lostCount === 1 ? "favorite" : "favorites"} in the other version would be removed.`
             : null}

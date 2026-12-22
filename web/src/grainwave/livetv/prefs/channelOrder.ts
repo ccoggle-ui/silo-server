@@ -13,6 +13,9 @@ import type { ChannelDto, ChannelGroupDto } from "../api/types";
 /** The gateway limit for `PUT /me/channel-order`. */
 export const MAX_CHANNEL_ORDER_IDS = 10_000;
 
+/** The gateway limit for `PUT /me/favorites`. */
+export const MAX_FAVORITE_IDS = 500;
+
 export type GroupFilter = "all" | "favorites" | number;
 
 /** Reduces an id the gateway may render as `42` or `backend:42` to the bare channel id. */
