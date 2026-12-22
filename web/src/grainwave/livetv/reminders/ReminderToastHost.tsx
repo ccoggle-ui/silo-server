@@ -87,7 +87,7 @@ export function ReminderToastHost() {
   return createPortal(
     <div
       role="region"
-      aria-label="Programme reminders"
+      aria-label="Program reminders"
       aria-live="polite"
       // The padding leaves room for the card shadows, which the scroll box would otherwise clip.
       className="pointer-events-none fixed inset-x-0 bottom-(--playback-bar-clearance,0px) z-[60] ms-auto flex max-h-dvh max-w-[26rem] flex-col gap-2.5 overflow-y-auto p-4 pt-12 sm:max-w-[28rem] sm:ps-12"

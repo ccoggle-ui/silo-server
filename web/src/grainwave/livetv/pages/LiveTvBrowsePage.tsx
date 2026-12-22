@@ -273,8 +273,8 @@ export function LiveTvBrowsePage() {
               type="search"
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Search channels and programmes..."
-              aria-label="Search channels and programmes"
+              placeholder="Search channels and programs..."
+              aria-label="Search channels and programs"
               className="bg-card/80 ps-9 pe-9"
             />
             {searchInput ? (
@@ -452,7 +452,7 @@ export function LiveTvBrowsePage() {
                   No results for &ldquo;{debouncedQuery}&rdquo;
                 </p>
                 <p className="text-muted-foreground text-xs">
-                  Try another channel name, channel number, or programme title.
+                  Try another channel name, channel number, or program title.
                 </p>
               </div>
               <Button type="button" variant="outline" size="sm" onClick={handleClearSearch}>
@@ -536,9 +536,9 @@ export function LiveTvBrowsePage() {
               ) : null}
 
               {(searchQuery.data?.programmes.length ?? 0) > 0 ? (
-                <section aria-label="Matching programmes" className="space-y-2.5">
+                <section aria-label="Matching programs" className="space-y-2.5">
                   <h2 className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
-                    Programmes ({searchQuery.data?.programmes.length ?? 0})
+                    Programs ({searchQuery.data?.programmes.length ?? 0})
                   </h2>
                   <div className="divide-border/60 border-border/80 bg-card/70 divide-y overflow-hidden rounded-xl border">
                     {(searchQuery.data?.programmes ?? []).map((hit) => {
@@ -787,7 +787,7 @@ export function LiveTvBrowsePage() {
                         </>
                       ) : (
                         <p className="text-muted-foreground text-xs">
-                          No current programme information
+                          No current program information
                         </p>
                       )}
 
@@ -806,7 +806,7 @@ export function LiveTvBrowsePage() {
                         variant="ghost"
                         size="icon-sm"
                         disabled={!detailProgramme}
-                        aria-label={`Programme details for ${channel.name}`}
+                        aria-label={`Program details for ${channel.name}`}
                         onClick={() => {
                           if (detailProgramme) {
                             setSheetSelection({ channel, programme: detailProgramme });

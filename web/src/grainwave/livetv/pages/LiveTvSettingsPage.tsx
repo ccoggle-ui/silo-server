@@ -81,9 +81,27 @@ function formatDiscoverySource(source: GatewayDiscoverySource | null): string {
   }
 }
 
+const FEATURE_LABELS: Record<string, string> = {
+  channels: "Channels",
+  "channels.groupLayout": "Channel groups",
+  guide: "TV guide",
+  search: "Search",
+  sync: "Synced favorites and reminders",
+  streams: "Live streams",
+  stream_hls: "Browser playback",
+  stream_variants: "Quality options",
+  sports: "Sports",
+  "sports.teamChannels": "Team channels",
+  "sports.teams": "Followed teams",
+  dvr: "Recordings",
+  dvr_aac: "Recording audio conversion",
+};
+
 function formatFeatureLabel(feature: string): string {
+  const label = FEATURE_LABELS[feature];
+  if (label) return label;
   return feature
-    .split(/[_-]+/)
+    .split(/[._-]+/)
     .filter(Boolean)
     .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
     .join(" ");

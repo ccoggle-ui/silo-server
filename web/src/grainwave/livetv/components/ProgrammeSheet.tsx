@@ -239,8 +239,7 @@ export function ProgrammeSheet({
         wasSet ? `Reminder removed for ${programme.title}` : `Reminder set for ${programme.title}`,
       );
     } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : "Failed to update programme reminder.";
+      const message = error instanceof Error ? error.message : "Failed to update program reminder.";
       showErrorToast(message);
     }
   };
@@ -316,7 +315,7 @@ export function ProgrammeSheet({
                 </SheetDescription>
               ) : (
                 <SheetDescription className="sr-only">
-                  Programme details for {programme.title} on {channel.name}
+                  Program details for {programme.title} on {channel.name}
                 </SheetDescription>
               )}
             </SheetHeader>
@@ -416,7 +415,7 @@ export function ProgrammeSheet({
                   About
                 </h2>
                 <p className="text-foreground/90 text-sm leading-relaxed whitespace-pre-line">
-                  {programme.desc?.trim() || "No programme description available."}
+                  {programme.desc?.trim() || "No program description available."}
                 </p>
               </div>
 
@@ -501,7 +500,7 @@ export function ProgrammeSheet({
               {isPast ? (
                 <p className="text-muted-foreground flex items-center justify-center gap-1.5 text-center text-xs">
                   <Clock className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span>Past programmes cannot be recorded</span>
+                  <span>Past programs cannot be recorded</span>
                 </p>
               ) : null}
             </div>

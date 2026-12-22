@@ -138,7 +138,7 @@ export function GuidePreferencesSection({ baseUrl }: { baseUrl: string | null })
         <label htmlFor="livetv-genre-colors" className="min-w-0 space-y-0.5">
           <span className="text-foreground block text-sm font-medium">Genre colors</span>
           <span className="text-muted-foreground block text-xs">
-            Tint guide programmes by genre, such as sports, news, and movies.
+            Tint guide programs by genre, such as sports, news, and movies.
           </span>
         </label>
         <Switch

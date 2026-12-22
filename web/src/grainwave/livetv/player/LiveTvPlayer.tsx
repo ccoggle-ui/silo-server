@@ -893,7 +893,7 @@ export function LiveTvPlayer({
               <button
                 type="button"
                 onClick={toggleInfoBanner}
-                aria-label="Programme Info"
+                aria-label="Program Info"
                 title="Info (I)"
                 className={cn(
                   "inline-flex h-9 w-9 items-center justify-center rounded-full transition",

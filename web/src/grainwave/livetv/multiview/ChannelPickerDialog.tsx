@@ -83,7 +83,7 @@ function ChannelPicker({ baseUrl, lineup, nowMap, usedChannelIds, onPick }: Chan
           autoFocus
           value={searchInput}
           onChange={(event) => setSearchInput(event.target.value)}
-          placeholder="Channel, number or programme"
+          placeholder="Channel, number or program"
           aria-label="Search channels"
           className="ps-9"
         />
