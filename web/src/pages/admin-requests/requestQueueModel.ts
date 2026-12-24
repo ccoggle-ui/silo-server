@@ -134,9 +134,12 @@ export function targetServerName(
 
 /** The request's own closing reason, or the error that stopped it. */
 export function requestProblemText(
-  request: Pick<MediaRequest, "outcome_reason" | "last_error">,
+  request: Pick<MediaRequest, "outcome" | "outcome_reason" | "last_error">,
 ): { text: string; error: boolean } | null {
-  if (request.last_error) return { text: request.last_error, error: true };
+  // A cancelled request's error is left over from before it was closed.
+  if (request.last_error && request.outcome !== "cancelled") {
+    return { text: request.last_error, error: true };
+  }
   if (request.outcome_reason) return { text: request.outcome_reason, error: false };
   return null;
 }

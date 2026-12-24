@@ -21,6 +21,8 @@ import {
   useRefreshRequestQueue,
   useRetryMediaRequest,
 } from "@/hooks/queries/admin/requests";
+import { CancellingBadge, StopRequestDialog } from "@/grainwave/requests/components";
+import { usePluginCancel } from "@/grainwave/requests/hooks";
 import { useDebounce } from "@/hooks/useDebounce";
 import { numberText, useT, type MessageKey, type Translate } from "@/i18n";
 import { formatRelativeTime } from "@/lib/date";
@@ -129,6 +131,13 @@ export function RequestQueue() {
   const retry = useRetryMediaRequest();
   const cancel = useAdminCancelMediaRequest();
   const bulk = useBulkRequestAction();
+  const plugin = usePluginCancel();
+  const [stopTarget, setStopTarget] = useState<MediaRequest | null>(null);
+  // A confirmation closes once its request is being cancelled.
+  if (stopTarget && plugin.isCancelling(stopTarget.id)) setStopTarget(null);
+  if (prompt && prompt.action !== "bulk-decline" && plugin.isCancelling(prompt.request.id)) {
+    setPrompt(null);
+  }
 
   function updateParams(change: (params: URLSearchParams) => void) {
     const next = new URLSearchParams(searchParams);
@@ -163,6 +172,8 @@ export function RequestQueue() {
   const handlers: RequestQueueActionHandlers = {
     locked: bulk.isRunning,
     busyAction: (id) => busy.get(id),
+    isCancelling: plugin.isCancelling,
+    canStop: plugin.canStop,
     run: (action: RequestQueueAction, request: MediaRequest) => {
       switch (action) {
         case "approve":
@@ -171,6 +182,8 @@ export function RequestQueue() {
           return track(request, action, () => retry.mutateAsync(request.id));
         case "decline":
         case "cancel":
+          // The plugin takes no reason, so it has its own confirmation.
+          if (action === "cancel" && plugin.canStop(request)) return setStopTarget(request);
           return setPrompt({ action, request });
       }
     },
@@ -319,6 +332,11 @@ export function RequestQueue() {
         onOpenChange={(open) => {
           if (!open) setPrompt(null);
         }}
+      />
+      <StopRequestDialog
+        target={stopTarget}
+        onClose={() => setStopTarget(null)}
+        onConfirm={plugin.start}
       />
     </div>
   );
@@ -643,6 +661,7 @@ function QueueRow({
   onFilterUser: (id: number) => void;
 }) {
   const t = useT();
+  const stopping = handlers.isCancelling(request.id);
   const requestedAgo = formatRelativeTime(request.created_at, { absoluteAfterDays: 30 });
   const userId = request.requested_by_user_id;
   return (
@@ -709,8 +728,14 @@ function QueueRow({
             ) : null}
           </p>
         </div>
-        <RequestStateSummary request={request} />
-        <TargetList request={request} />
+        {stopping ? (
+          <div>
+            <CancellingBadge />
+          </div>
+        ) : (
+          <RequestStateSummary request={request} />
+        )}
+        <TargetList request={request} stopping={stopping} />
       </div>
       <div className="flex w-full items-center justify-end gap-2 lg:w-60 lg:shrink-0">
         <RequestActionButtons request={request} handlers={handlers} />
@@ -729,7 +754,7 @@ function QueueRow({
   );
 }
 
-function TargetList({ request }: { request: MediaRequest }) {
+function TargetList({ request, stopping }: { request: MediaRequest; stopping: boolean }) {
   const t = useT();
   const targets = request.targets ?? [];
   if (targets.length === 0) {
@@ -742,21 +767,23 @@ function TargetList({ request }: { request: MediaRequest }) {
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-medium">{target.quality}</span>
             {SPACE}
-            <span>{targetServerName(target)}</span> <TargetStatusBadge target={target} />
+            <span>{targetServerName(target)}</span>
+            {SPACE}
+            {stopping ? null : <TargetStatusBadge target={target} />}
           </div>
           {target.route_name ? (
             <p className="text-muted-foreground truncate">
               {t("web.admin.requests.queue.byRoute", { route: target.route_name })}
             </p>
           ) : null}
-          {target.download ? (
+          {target.download && !stopping ? (
             <RequestDownloadProgress
               download={target.download}
               admin
               className="mt-1 w-56 max-w-full"
             />
           ) : null}
-          {target.last_error ? (
+          {target.last_error && request.outcome !== "cancelled" && !stopping ? (
             <p className="text-destructive line-clamp-2 break-words">{target.last_error}</p>
           ) : null}
         </li>

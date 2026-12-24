@@ -17,6 +17,9 @@ import type { MediaRequest, RequestMediaDetail } from "@/api/types";
 import { CancelRequestDialog } from "@/components/CancelRequestDialog";
 import { RequestDownloadProgress } from "@/components/RequestDownloadProgress";
 import { RequestSeasonsDialog } from "@/components/RequestSeasonsDialog";
+import { CancelNote, StopRequestDialog } from "@/grainwave/requests/components";
+import { usePluginCancel } from "@/grainwave/requests/hooks";
+import { CANCELLING_LABEL } from "@/grainwave/requests/rules";
 import {
   useCancelMediaRequest,
   useCreateMediaRequest,
@@ -81,9 +84,28 @@ export default function RequestActionBar({ item, libraryHref }: RequestActionBar
   const toggleFollow = useToggleRequestFollow();
   const toggleWatchlist = useToggleWatchlistTitle();
   const featureStatus = useRequestFeatureStatus();
-  const ownRequest = useOwnCancellableRequest(item);
+  const plugin = usePluginCancel();
+  const requestID = item.request.request_id;
+  const stopping = plugin.isCancellingTitle(requestID, item.media_type, item.tmdb_id);
+  const cancellable = useOwnCancellableRequest(item, plugin);
+  const ownRequest = stopping ? undefined : cancellable;
+  // Sent already, so cancelling goes through the plugin.
+  const sentRequest = ownRequest && plugin.canStop(ownRequest) ? ownRequest : undefined;
+  const [stopTarget, setStopTarget] = useState<MediaRequest | null>(null);
+  // Without a request named, the title's newest finished cancel still says how it ended.
+  const cancellation = plugin.records.find((record) =>
+    requestID
+      ? record.request_id === requestID
+      : record.media_type === item.media_type && record.tmdb_id === item.tmdb_id,
+  );
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [pickSeasons, setPickSeasons] = useState(false);
+  // Nothing opened before the cancel began stays open, or comes back after it.
+  if (stopping && (confirmCancel || pickSeasons || stopTarget)) {
+    setConfirmCancel(false);
+    setPickSeasons(false);
+    setStopTarget(null);
+  }
   // A series TMDB lists seasons for is requested season by season.
   const seasonPicker = item.media_type === "series" && (item.seasons?.length ?? 0) > 0;
 
@@ -100,7 +122,10 @@ export default function RequestActionBar({ item, libraryHref }: RequestActionBar
     !item.request.requested_by_viewer;
 
   let primaryAction: ActionBarPrimaryAction;
-  if (item.request.requestable) {
+  if (stopping) {
+    // Silo may call it failed, or requestable, until the cancel finishes.
+    primaryAction = { label: CANCELLING_LABEL, icon: Hourglass, disabled: true };
+  } else if (item.request.requestable) {
     primaryAction = {
       label:
         item.media_type === "series"
@@ -136,15 +161,17 @@ export default function RequestActionBar({ item, libraryHref }: RequestActionBar
   const inWatchlist = item.in_watchlist === true;
   // The server requests a title added to the watchlist only while it has no
   // request and the viewer may make one; say so before the add, not after.
-  const addAlsoRequests =
+  const addWouldRequest =
     watchlistSupported &&
     featureStatus.data?.watchlist_requests === true &&
     !inWatchlist &&
     !inLibrary &&
     item.request.requestable;
+  // While cancelling, an add that would request it again is not offered.
+  const addAlsoRequests = addWouldRequest && !stopping;
 
   const secondaryActions: ActionBarSecondaryAction[] = [];
-  if (watchlistSupported) {
+  if (watchlistSupported && !(stopping && addWouldRequest)) {
     secondaryActions.push({
       id: "watchlist",
       label: inWatchlist
@@ -169,7 +196,7 @@ export default function RequestActionBar({ item, libraryHref }: RequestActionBar
       label: t("web.detail.request.cancelRequest"),
       icon: X,
       pending: cancelRequest.isPending,
-      onClick: () => setConfirmCancel(true),
+      onClick: () => (sentRequest ? setStopTarget(sentRequest) : setConfirmCancel(true)),
     });
   }
   if (canFollow) {
@@ -216,10 +243,21 @@ export default function RequestActionBar({ item, libraryHref }: RequestActionBar
           })}
         </p>
       ) : null}
-      {item.request.download ? (
+      {item.request.download && !stopping ? (
         <RequestDownloadProgress download={item.request.download} className="mt-3 max-w-xs" />
       ) : null}
-      {ownRequest ? (
+      <CancelNote
+        record={cancellation}
+        // "Try again" only when this viewer can, for the request the record is about.
+        stillActive={sentRequest !== undefined && sentRequest.id === cancellation?.request_id}
+        className="mt-2.5"
+      />
+      <StopRequestDialog
+        target={stopTarget}
+        onClose={() => setStopTarget(null)}
+        onConfirm={plugin.start}
+      />
+      {ownRequest && !sentRequest ? (
         <CancelRequestDialog
           title={item.title}
           open={confirmCancel}
@@ -230,7 +268,7 @@ export default function RequestActionBar({ item, libraryHref }: RequestActionBar
       ) : null}
       {seasonPicker ? (
         <RequestSeasonsDialog
-          open={pickSeasons}
+          open={pickSeasons && !stopping}
           onOpenChange={setPickSeasons}
           tmdbID={item.tmdb_id}
           title={item.title}
@@ -248,11 +286,19 @@ export default function RequestActionBar({ item, libraryHref }: RequestActionBar
  * made it; an account's active requests can run past one list page. A detail
  * without the ID falls back to the account's active requests. The title's
  * download progress comes from the detail, so another request downloading is
- * no reason to read the list again.
+ * no reason to read the list again. A request already sent is returned only
+ * when the plugin can stop it for this viewer.
  */
-function useOwnCancellableRequest(item: RequestMediaDetail): MediaRequest | undefined {
+function useOwnCancellableRequest(
+  item: RequestMediaDetail,
+  plugin: Pick<ReturnType<typeof usePluginCancel>, "available" | "canStop">,
+): MediaRequest | undefined {
   const { user } = useAuth();
-  const mayCancel = item.request.status === "pending" || item.request.status === "approved";
+  const sent = item.request.status === "queued" || item.request.status === "downloading";
+  const mayCancel =
+    item.request.status === "pending" ||
+    item.request.status === "approved" ||
+    (sent && plugin.available);
   const requestID = item.request.request_id;
   const named = useMediaRequest(requestID, { enabled: mayCancel });
   const mine = useMyMediaRequests(
@@ -262,7 +308,9 @@ function useOwnCancellableRequest(item: RequestMediaDetail): MediaRequest | unde
   if (!mayCancel) return undefined;
   if (requestID) {
     const request = named.data;
-    return request && request.requested_by_user_id === user?.id && canCancelOwnRequest(request)
+    return request &&
+      ((request.requested_by_user_id === user?.id && canCancelOwnRequest(request)) ||
+        plugin.canStop(request))
       ? request
       : undefined;
   }
@@ -270,6 +318,6 @@ function useOwnCancellableRequest(item: RequestMediaDetail): MediaRequest | unde
     (request) =>
       request.media_type === item.media_type &&
       request.tmdb_id === item.tmdb_id &&
-      canCancelOwnRequest(request),
+      (canCancelOwnRequest(request) || plugin.canStop(request)),
   );
 }

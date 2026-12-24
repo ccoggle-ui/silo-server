@@ -12,6 +12,10 @@ export interface RequestQueueActionHandlers {
   busyAction: (id: string) => RequestQueueAction | undefined;
   /** Every action waits, as while a bulk action runs. */
   locked: boolean;
+  /** Whether the plugin is cancelling this request. */
+  isCancelling: (id: string) => boolean;
+  /** Whether it is a sent request the plugin can cancel. */
+  canStop: (request: MediaRequest) => boolean;
 }
 
 const ACTIONS: Record<
@@ -33,7 +37,12 @@ export function RequestActionButtons({
   handlers: RequestQueueActionHandlers;
 }) {
   const t = useT();
-  const actions = requestQueueActions(request);
+  // Nothing while the plugin cancels it: Retry would undo the cancel.
+  if (handlers.isCancelling(request.id)) return null;
+  const allowed = requestQueueActions(request);
+  // A sent request Silo can no longer withdraw is cancelled through the plugin.
+  const actions: RequestQueueAction[] =
+    allowed.length === 0 && handlers.canStop(request) ? ["cancel"] : allowed;
   if (actions.length === 0) return null;
   const running = handlers.busyAction(request.id);
   const disabled = handlers.locked || running !== undefined;

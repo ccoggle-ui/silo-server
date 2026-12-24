@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { AlertTriangle, ExternalLink, Library, X } from "lucide-react";
 import type { MediaRequest } from "@/api/types";
 import LibraryItemLink from "@/components/LibraryItemLink";
+import { CancellingBadge } from "@/grainwave/requests/components";
 import { RequestDownloadProgress } from "@/components/RequestDownloadProgress";
 import { Button } from "@/components/ui/button";
 import {
@@ -95,6 +96,7 @@ function RequestDetail({
   const t = useT();
   const backdrop = tmdbImageURL(request.backdrop_path, "w780");
   const view = requestQueueView(request);
+  const stopping = handlers.isCancelling(request.id);
   const requester =
     requesterName ??
     (request.requested_by_user_id
@@ -205,7 +207,7 @@ function RequestDetail({
                 </Term>
               ) : null}
               <Term label={t("web.admin.requests.detail.state")}>
-                <RequestStateSummary request={request} />
+                {stopping ? <CancellingBadge /> : <RequestStateSummary request={request} />}
               </Term>
               <Term label={t("web.admin.requests.detail.tmdbId")}>{request.tmdb_id}</Term>
               {request.library_content_id ? (
@@ -222,7 +224,7 @@ function RequestDetail({
             </dl>
           </Section>
 
-          {request.targets?.length ? (
+          {request.targets?.length && !stopping ? (
             <Section title={t("web.admin.requests.detail.section.servers")}>
               <TargetsTable request={request} />
             </Section>
@@ -288,7 +290,13 @@ function TargetsTable({ request }: { request: MediaRequest }) {
         </TableHeader>
         <TableBody>
           {request.targets?.map((target) => (
-            <TargetRows key={target.id} target={target} />
+            <TargetRows
+              key={target.id}
+              // What stopped a cancelled request is left over from before it was closed.
+              target={
+                request.outcome === "cancelled" ? { ...target, last_error: undefined } : target
+              }
+            />
           ))}
         </TableBody>
       </Table>

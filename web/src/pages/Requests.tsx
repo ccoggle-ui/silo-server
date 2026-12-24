@@ -14,8 +14,11 @@ import ViewTransitionLink from "@/components/ViewTransitionLink";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CancelNote, CancellingBadge, StopRequestDialog } from "@/grainwave/requests/components";
+import { usePluginCancel } from "@/grainwave/requests/hooks";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { MediaRequest, RequestDiscoverySection } from "@/api/types";
+import type { Cancellation } from "@/grainwave/requests/client";
 import {
   useCancelMediaRequest,
   useDiscoverGenres,
@@ -329,7 +332,14 @@ function YoursTab({
   const removeRequest = useRemoveFailedMediaRequest();
   const [removeTarget, setRemoveTarget] = useState<MediaRequest | null>(null);
   const removingID = removeRequest.isPending ? removeRequest.variables : undefined;
-  const groups = useMemo(() => groupRequests(requests), [requests]);
+  const plugin = usePluginCancel();
+  const [stopTarget, setStopTarget] = useState<MediaRequest | null>(null);
+  const { isCancelling: isStopping } = plugin;
+  const groups = useMemo(() => groupRequests(requests, isStopping), [requests, isStopping]);
+  // A confirmation closes once its request is being cancelled.
+  if (cancelTarget && isStopping(cancelTarget.id)) setCancelTarget(null);
+  if (removeTarget && isStopping(removeTarget.id)) setRemoveTarget(null);
+  if (stopTarget && isStopping(stopTarget.id)) setStopTarget(null);
 
   let body;
   if (isLoading) {
@@ -387,13 +397,23 @@ function YoursTab({
                     linkTitle={onBrowse !== undefined}
                     // Every request on this tab is the account's own.
                     onCancel={
-                      canCancelOwnRequest(request) ? () => setCancelTarget(request) : undefined
+                      isStopping(request.id)
+                        ? undefined
+                        : canCancelOwnRequest(request)
+                          ? () => setCancelTarget(request)
+                          : plugin.canStop(request)
+                            ? () => setStopTarget(request)
+                            : undefined
                     }
                     isCancelling={cancellingID === request.id}
                     onRemove={
-                      canRemoveOwnRequest(request) ? () => setRemoveTarget(request) : undefined
+                      canRemoveOwnRequest(request) && !isStopping(request.id)
+                        ? () => setRemoveTarget(request)
+                        : undefined
                     }
                     isRemoving={removingID === request.id}
+                    stopping={isStopping(request.id)}
+                    cancellation={plugin.records.find((r) => r.request_id === request.id)}
                   />
                 ))}
               </ul>
@@ -424,6 +444,11 @@ function YoursTab({
         }}
         isPending={cancelRequest.isPending}
       />
+      <StopRequestDialog
+        target={stopTarget}
+        onClose={() => setStopTarget(null)}
+        onConfirm={plugin.start}
+      />
       <ConfirmDialog
         open={removeTarget !== null}
         onOpenChange={(open) => {
@@ -450,6 +475,8 @@ function RequestRow({
   isCancelling,
   onRemove,
   isRemoving,
+  stopping,
+  cancellation,
 }: {
   request: MediaRequest;
   /** Links the poster and title to the title's page. */
@@ -460,6 +487,9 @@ function RequestRow({
   /** Offered only on a failed request that delivered nothing. */
   onRemove?: () => void;
   isRemoving: boolean;
+  /** A sent request being cancelled: Silo's state, progress and error are hidden. */
+  stopping: boolean;
+  cancellation?: Cancellation;
 }) {
   const t = useT();
   const state = requestDisplayState(request.status, request.outcome, request.state);
@@ -515,10 +545,10 @@ function RequestRow({
                 {request.title}
               </span>
             )}
-            {state ? <RequestStatusBadge state={state} /> : null}
+            {stopping ? <CancellingBadge /> : state ? <RequestStatusBadge state={state} /> : null}
           </div>
           <p className="text-muted-foreground text-xs">{details.join(" · ")}</p>
-          {request.download ? (
+          {request.download && !stopping ? (
             <RequestDownloadProgress
               download={request.download}
               className="w-64 max-w-full py-0.5"
@@ -546,7 +576,7 @@ function RequestRow({
               ),
             })}
           </p>
-          {request.last_error ? (
+          {stopping ? null : request.last_error && request.outcome !== "cancelled" ? (
             <p className="text-destructive text-xs leading-snug break-words">
               {request.last_error}
             </p>
@@ -555,6 +585,7 @@ function RequestRow({
               {t("web.requests.hub.reason", { reason: request.outcome_reason })}
             </p>
           ) : null}
+          <CancelNote record={cancellation} stillActive={request.outcome === "active"} />
         </div>
 
         {onCancel || onRemove || request.library_content_id ? (
@@ -695,7 +726,10 @@ function requestGroup(request: MediaRequest): RequestGroupKey {
   }
 }
 
-function groupRequests(requests: MediaRequest[]): Record<RequestGroupKey, MediaRequest[]> {
+function groupRequests(
+  requests: MediaRequest[],
+  isStopping: (id: string) => boolean,
+): Record<RequestGroupKey, MediaRequest[]> {
   const groups: Record<RequestGroupKey, MediaRequest[]> = {
     attention: [],
     on_the_way: [],
@@ -704,7 +738,10 @@ function groupRequests(requests: MediaRequest[]): Record<RequestGroupKey, MediaR
   };
   // The server's order (newest request first) holds within each group, so a
   // row does not jump around when only its state changes.
-  for (const request of requests) groups[requestGroup(request)].push(request);
+  // One being cancelled is still on its way, even while Silo calls it failed.
+  for (const request of requests) {
+    groups[isStopping(request.id) ? "on_the_way" : requestGroup(request)].push(request);
+  }
   return groups;
 }
 

@@ -140,8 +140,10 @@ function MineCard({ request, fluid, onCancel, isCancelling }: Omit<MineProps, "v
     state === "partially_available" && request.season_progress?.length
       ? formatSeasonProgress(request.season_progress)
       : "";
+  // What stopped a cancelled request is left over from before it was closed.
+  const lastError = request.outcome === "cancelled" ? undefined : request.last_error;
   const hasDetails = Boolean(
-    seasons || progress || request.last_error || request.outcome_reason || onCancel,
+    seasons || progress || lastError || request.outcome_reason || onCancel,
   );
 
   return (
@@ -159,12 +161,12 @@ function MineCard({ request, fluid, onCancel, isCancelling }: Omit<MineProps, "v
         <>
           {seasons ? <p className={DETAIL_CLASS}>{seasons}</p> : null}
           {progress ? <p className={DETAIL_CLASS}>{progress}</p> : null}
-          {request.last_error ? (
+          {lastError ? (
             <p
               className="text-destructive mt-1 line-clamp-2 text-[0.75rem] leading-snug font-medium"
-              title={request.last_error}
+              title={lastError}
             >
-              {request.last_error}
+              {lastError}
             </p>
           ) : request.outcome_reason ? (
             <p
