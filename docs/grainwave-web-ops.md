@@ -102,6 +102,8 @@ Verify:
 - `curl -fsS http://192.168.0.17:8097/System/Info/Public` (Jellyfin compat)
 - `curl -fsS https://silo.beaconops.io/livetv/healthz` (Live TV gateway)
 
+**Never run `silo version` or any other made-up `silo` subcommand in the live container.** An unknown subcommand starts a second Silo server against the live database. Use `/api/v2/system/info` for the version.
+
 ## Live Browser Tests
 
 - **Full screen:** launch headed Chrome and Edge with `--disable-features=SuppressFullscreenFromUnfocusedView`. Otherwise full screen fails with `TypeError: not granted` whenever another window has focus. Playwright makes the page report that it has focus, so the cause doesn't show.
