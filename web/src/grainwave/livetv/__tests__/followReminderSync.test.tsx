@@ -943,7 +943,8 @@ describe("useFollowReminderSync and FollowReminderSyncHost", () => {
   });
 
   it("remounting FollowReminderSyncHost does not recreate a reminder deleted by the user", async () => {
-    const game = makeGame({ id: "g-remount" });
+    const startUtc = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    const game = makeGame({ id: "g-remount", startUtc });
     const created: UserReminderDto = {
       kind: "game",
       refId: "g-remount",
