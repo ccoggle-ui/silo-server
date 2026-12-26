@@ -130,7 +130,9 @@ function formatWindow(recording: RecordingDto): string | null {
     return null;
   }
   const range = `${TIME_FORMATTER.format(start)} - ${TIME_FORMATTER.format(end)}`;
-  return `${DATE_FORMATTER.format(start)}, ${range} (${formatDuration(end - start)})`;
+  // Non-breaking, so a narrow row wraps before the length and never inside it.
+  const duration = formatDuration(end - start).replaceAll(" ", "\u00a0");
+  return `${DATE_FORMATTER.format(start)}, ${range} (${duration})`;
 }
 
 /** What an upcoming or running recording really covers, when that is not the programme's own time. */
@@ -220,6 +222,13 @@ interface RecordingCardProps {
 
 type RecordingAction = "stop" | "delete";
 
+/**
+ * On phones the actions fill the row as equal pairs with touch-sized targets. One that is alone,
+ * or whose label needs more than half the width, takes a full line.
+ */
+const ROW_ACTION_CLASS =
+  "max-sm:min-h-11 max-sm:grow max-sm:basis-[calc(50%-0.25rem)] max-sm:px-1.5";
+
 function RecordingCard({ baseUrl, recording, channel, hasDvrStop }: RecordingCardProps) {
   const deleteRecording = useDeleteLiveTvRecording(baseUrl);
   const stopRecording = useStopLiveTvRecording(baseUrl);
@@ -305,9 +314,9 @@ function RecordingCard({ baseUrl, recording, channel, hasDvrStop }: RecordingCar
           <div
             role="group"
             aria-label={`Confirm stopping ${title}`}
-            className="flex flex-wrap items-center justify-end gap-2"
+            className="flex flex-wrap items-center justify-end gap-2 max-sm:w-full"
           >
-            <span className="text-foreground text-xs font-medium">Confirm stop?</span>
+            <span className="text-foreground text-xs font-medium max-sm:w-full">Confirm stop?</span>
             <Button
               type="button"
               size="sm"
@@ -315,10 +324,17 @@ function RecordingCard({ baseUrl, recording, channel, hasDvrStop }: RecordingCar
               autoFocus
               disabled={isStopping}
               onClick={() => closeConfirm("stop")}
+              className={ROW_ACTION_CLASS}
             >
               Continue recording
             </Button>
-            <Button type="button" size="sm" disabled={isStopping} onClick={handleStop}>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isStopping}
+              onClick={handleStop}
+              className={ROW_ACTION_CLASS}
+            >
               {isStopping ? (
                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
               ) : (
@@ -331,9 +347,11 @@ function RecordingCard({ baseUrl, recording, channel, hasDvrStop }: RecordingCar
           <div
             role="group"
             aria-label={`Confirm deleting ${title}`}
-            className="flex flex-wrap items-center justify-end gap-2"
+            className="flex flex-wrap items-center justify-end gap-2 max-sm:w-full"
           >
-            <span className="text-foreground text-xs font-medium">Confirm delete?</span>
+            <span className="text-foreground text-xs font-medium max-sm:w-full">
+              Confirm delete?
+            </span>
             <Button
               type="button"
               size="sm"
@@ -341,6 +359,7 @@ function RecordingCard({ baseUrl, recording, channel, hasDvrStop }: RecordingCar
               autoFocus
               disabled={isDeleting}
               onClick={() => closeConfirm("delete")}
+              className={ROW_ACTION_CLASS}
             >
               {isInProgress ? "Continue recording" : "Cancel"}
             </Button>
@@ -350,6 +369,7 @@ function RecordingCard({ baseUrl, recording, channel, hasDvrStop }: RecordingCar
               variant="destructive"
               disabled={isDeleting}
               onClick={handleDelete}
+              className={ROW_ACTION_CLASS}
             >
               {isDeleting ? (
                 <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
@@ -362,7 +382,7 @@ function RecordingCard({ baseUrl, recording, channel, hasDvrStop }: RecordingCar
         ) : (
           <>
             {recording.playable ? (
-              <Button asChild size="sm" variant="secondary">
+              <Button asChild size="sm" variant="secondary" className={ROW_ACTION_CLASS}>
                 <Link
                   to={`/tv/recordings/${encodeURIComponent(recording.id)}`}
                   aria-label={`Watch ${title}`}
@@ -380,6 +400,7 @@ function RecordingCard({ baseUrl, recording, channel, hasDvrStop }: RecordingCar
                 autoFocus={focusAfter === "stop"}
                 aria-label={`Stop and keep ${title}`}
                 onClick={() => setConfirming("stop")}
+                className={ROW_ACTION_CLASS}
               >
                 <Square className="size-3.5 fill-current" aria-hidden="true" />
                 Stop and keep
@@ -392,7 +413,11 @@ function RecordingCard({ baseUrl, recording, channel, hasDvrStop }: RecordingCar
               autoFocus={focusAfter === "delete"}
               aria-label={`${deleteLabel} ${title}`}
               onClick={() => setConfirming("delete")}
-              className="text-muted-foreground hover:text-destructive-label"
+              className={cn(
+                "text-destructive-label hover:text-destructive-label",
+                "max-sm:bg-destructive/10 max-sm:hover:bg-destructive/20",
+                ROW_ACTION_CLASS,
+              )}
             >
               <Trash2 className="size-3.5" aria-hidden="true" />
               {deleteLabel}

@@ -6,6 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import { RECORDING_PADDING_CHOICES } from "../prefs/recordingPreferences";
 
 function formatChoice(minutes: number): string {
@@ -39,7 +40,12 @@ export function RecordingPaddingSelect({
       onValueChange={(value) => onChange(Number(value))}
       disabled={disabled}
     >
-      <SelectTrigger id={id} size="sm" aria-describedby={describedBy} className={className}>
+      <SelectTrigger
+        id={id}
+        size="sm"
+        aria-describedby={describedBy}
+        className={cn("max-sm:min-h-11", className)}
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent position="popper">
