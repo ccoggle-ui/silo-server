@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { GatewayProblemError, GatewayUnreachableError } from "../api/gatewayClient";
+import type { RecordingDto } from "../api/types";
 import { describeStreamLimitReason } from "./liveRetryPolicy";
 
 export const PROACTIVE_RECORDING_REFRESH_LEAD_MS = 60_000;
@@ -50,6 +51,28 @@ export function parseSportsChannelId(rawId: string): number | null {
   return Number.isSafeInteger(channelId) && channelId > 0 ? channelId : null;
 }
 
+const TIME_FORMATTER = new Intl.DateTimeFormat(undefined, {
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/** Explains why a new recording covers less than was asked for, or null when it does not. */
+export function describeRecordingNotice(
+  recording: Pick<RecordingDto, "notice" | "recordStart">,
+): string | null {
+  switch (recording.notice) {
+    case "starts_late": {
+      const startMs = Date.parse(recording.recordStart ?? "");
+      const when = Number.isFinite(startMs) ? `at ${TIME_FORMATTER.format(startMs)}` : "late";
+      return `It starts ${when}, because another recording is still running.`;
+    }
+    case "padding_shortened":
+      return "The extra time was shortened to fit another recording.";
+    default:
+      return null;
+  }
+}
+
 export function describeRecordingError(err: unknown): string {
   if (err instanceof GatewayUnreachableError) {
     return "The Live TV server could not be reached. Check your connection and try again.";
@@ -68,6 +91,8 @@ export function describeRecordingError(err: unknown): string {
       return "This recording is still in progress. Try again once it has finished.";
     case "recording_completed":
       return "This recording has already finished. Reopen it to play the completed version.";
+    case "recording_not_active":
+      return "This recording is no longer running, so there was nothing to stop.";
     case "user_limit_reached":
     case "group_limit_reached":
     case "global_limit_reached":

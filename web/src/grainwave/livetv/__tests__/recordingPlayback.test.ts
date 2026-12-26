@@ -4,6 +4,7 @@ import { GatewayProblemError, GatewayUnreachableError } from "../api/gatewayClie
 import {
   buildFmp4SeekUrl,
   describeRecordingError,
+  describeRecordingNotice,
   getSportsHideScores,
   parseSportsChannelId,
   recordingRefreshDelayMs,
@@ -77,6 +78,7 @@ describe("describeRecordingError", () => {
     [{ status: 409, code: "recording_limit_reached" }, /50 recordings/],
     [{ status: 409, code: "recording_in_progress" }, /still in progress/],
     [{ status: 409, code: "recording_completed" }, /already finished/],
+    [{ status: 409, code: "recording_not_active" }, /no longer running/],
     [{ status: 404, code: "not_found" }, /no longer available/],
     [{ status: 429, reason: "user_limit_reached" }, /Your account/],
     [{ status: 429, reason: "audio_transcode_limit_reached" }, /audio transcodes/],
@@ -92,6 +94,29 @@ describe("describeRecordingError", () => {
     ).toBe("Bad window.");
     expect(describeRecordingError(new GatewayUnreachableError())).toMatch(/could not be reached/);
     expect(describeRecordingError(new TypeError("x is undefined"))).not.toContain("undefined");
+  });
+});
+
+describe("describeRecordingNotice", () => {
+  it("gives the real start time when a recording starts late", () => {
+    const recordStart = "2026-12-26T21:05:00Z";
+    const time = new Intl.DateTimeFormat(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(Date.parse(recordStart));
+    expect(describeRecordingNotice({ notice: "starts_late", recordStart })).toBe(
+      `It starts at ${time}, because another recording is still running.`,
+    );
+    expect(describeRecordingNotice({ notice: "starts_late" })).toMatch(/^It starts late, because/);
+  });
+
+  it("explains shortened padding and never shows an unknown code", () => {
+    expect(describeRecordingNotice({ notice: "padding_shortened" })).toBe(
+      "The extra time was shortened to fit another recording.",
+    );
+    expect(describeRecordingNotice({ notice: "something_new" })).toBeNull();
+    expect(describeRecordingNotice({ notice: null })).toBeNull();
+    expect(describeRecordingNotice({})).toBeNull();
   });
 });
 

@@ -106,11 +106,11 @@ async function flush(ms = 0) {
   });
 }
 
-function playerElement(hasDvrAac = false) {
+function playerElement(hasDvrAac = false, item = recording) {
   return (
     <RecordingPlayer
       baseUrl="https://tv.example.com/livetv"
-      recording={recording}
+      recording={item}
       channel={{ name: "Channel Seven", number: 7 }}
       hasDvrAac={hasDvrAac}
       onBack={() => {}}
@@ -279,6 +279,20 @@ describe("RecordingPlayer", () => {
       expect(seekBar.value).toBe("0");
     },
   );
+
+  it.each([
+    ["the programme's own time", {}, 3_600],
+    [
+      "the padded window",
+      { recordStart: "2026-12-21T17:59:00Z", recordEnd: "2026-12-21T19:05:00Z" },
+      3_960,
+    ],
+  ])("uses %s as the length until the media reports one", async (_label, times, seconds) => {
+    queuePlays(playResponse("fmp4", "fmp4"));
+    render(playerElement(false, { ...recording, ...times }));
+    await flush();
+    expect(screen.getByRole("slider", { name: "Seek" })).toHaveAttribute("max", String(seconds));
+  });
 
   it("still seeks when change follows pointerup", async () => {
     queuePlays(playResponse("file", "file"));

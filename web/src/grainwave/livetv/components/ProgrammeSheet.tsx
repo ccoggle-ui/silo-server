@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* eslint-disable formatjs/no-literal-string-in-jsx -- Grainwave fork Live TV UI kept outside upstream locale catalogs */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { AlertCircle, Bell, BellRing, Check, CircleDot, Clock, Loader2, Play } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -14,13 +14,16 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import {
+  useLiveTvAccess,
   useLiveTvRecordings,
   useScheduleLiveTvRecording,
   useToggleLiveTvReminder,
 } from "../api/queries";
 import type { ChannelDto, GuideProgrammeDto, RecordingDto, UserReminderDto } from "../api/types";
-import { describeRecordingError } from "../player/recordingPlayback";
+import { describeRecordingError, describeRecordingNotice } from "../player/recordingPlayback";
+import { useRecordingPreferences, type RecordingPreferences } from "../prefs/recordingPreferences";
 import { ChannelLogo } from "./ChannelLogo";
+import { RecordingPaddingSelect } from "./RecordingPaddingSelect";
 import { useReturnFocus } from "./useReturnFocus";
 
 export interface ProgrammeSheetProps {
@@ -111,8 +114,8 @@ function findProgrammeRecording(
   return match ?? null;
 }
 
-function showSuccessToast(message: string): void {
-  toast.success(message);
+function showSuccessToast(message: string, description?: string | null): void {
+  toast.success(message, { description });
 }
 
 function showErrorToast(message: string): void {
@@ -132,6 +135,16 @@ export function ProgrammeSheet({
   const scheduleRecording = useScheduleLiveTvRecording(baseUrl);
   const toggleReminder = useToggleLiveTvReminder(baseUrl);
   const recordingsQuery = useLiveTvRecordings(baseUrl, open);
+  const { me } = useLiveTvAccess();
+  const hasPadding = Boolean(me?.features?.includes("dvr.padding"));
+  const { preferences: savedPadding } = useRecordingPreferences();
+  const paddingId = useId();
+
+  /** Choices made here apply to this one recording; the saved settings stay as they are. */
+  const [paddingChoice, setPaddingChoice] = useState<{
+    programmeId: string;
+    changes: Partial<RecordingPreferences>;
+  } | null>(null);
 
   /** Covers the moment between a successful request and the refetched recordings list. */
   const [justRecorded, setJustRecorded] = useState<{
@@ -181,6 +194,10 @@ export function ProgrammeSheet({
   const recordingStatus = existingRecording?.status ?? pendingStatus;
   const isRecorded = recordingStatus !== null;
   const isRecordingNow = recordingStatus === "in_progress";
+  const paddingChanges =
+    paddingChoice && paddingChoice.programmeId === programme?.id ? paddingChoice.changes : null;
+  const padding: RecordingPreferences = { ...savedPadding, ...paddingChanges };
+  const showPadding = hasPadding && hasValidWindow && !isPast && !isRecorded;
   const activeRecordingError =
     programme && recordingErrorState?.programmeId === programme.id
       ? recordingErrorState.message
@@ -198,6 +215,12 @@ export function ProgrammeSheet({
     onWatchChannel(channel.id);
   };
 
+  const choosePadding = (changes: Partial<RecordingPreferences>) => {
+    if (programme) {
+      setPaddingChoice({ programmeId: programme.id, changes: { ...paddingChanges, ...changes } });
+    }
+  };
+
   const handleRecord = async () => {
     if (!channel || !programme || isPast || isRecorded) {
       return;
@@ -210,12 +233,17 @@ export function ProgrammeSheet({
         start: programme.start,
         end: programme.end,
         title: programme.title,
+        ...(hasPadding && {
+          padStartMinutes: isLive ? 0 : padding.padStartMinutes,
+          padEndMinutes: padding.padEndMinutes,
+        }),
       });
       setJustRecorded({ programmeId: programme.id, status: recording.status, at: Date.now() });
       showSuccessToast(
         recording.status === "in_progress"
           ? `Recording ${programme.title}`
           : `Recording scheduled for ${programme.title}`,
+        describeRecordingNotice(recording),
       );
     } catch (error: unknown) {
       const message = describeRecordingError(error);
@@ -498,6 +526,47 @@ export function ProgrammeSheet({
                         : "Remind Me"}
                 </Button>
               </div>
+
+              {showPadding ? (
+                <div
+                  role="group"
+                  aria-label="Extra recording time"
+                  className="grid grid-cols-2 gap-2.5"
+                >
+                  {isLive ? null : (
+                    <div className="min-w-0 space-y-1">
+                      <label
+                        htmlFor={`${paddingId}-start`}
+                        className="text-muted-foreground block text-xs font-medium"
+                      >
+                        Start early
+                      </label>
+                      <RecordingPaddingSelect
+                        id={`${paddingId}-start`}
+                        minutes={padding.padStartMinutes}
+                        onChange={(minutes) => choosePadding({ padStartMinutes: minutes })}
+                        disabled={scheduleRecording.isPending}
+                        className="w-full"
+                      />
+                    </div>
+                  )}
+                  <div className="min-w-0 space-y-1">
+                    <label
+                      htmlFor={`${paddingId}-end`}
+                      className="text-muted-foreground block text-xs font-medium"
+                    >
+                      End late
+                    </label>
+                    <RecordingPaddingSelect
+                      id={`${paddingId}-end`}
+                      minutes={padding.padEndMinutes}
+                      onChange={(minutes) => choosePadding({ padEndMinutes: minutes })}
+                      disabled={scheduleRecording.isPending}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+              ) : null}
 
               {isPast ? (
                 <p className="text-muted-foreground flex items-center justify-center gap-1.5 text-center text-xs">

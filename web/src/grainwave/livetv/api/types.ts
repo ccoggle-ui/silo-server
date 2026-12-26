@@ -107,13 +107,19 @@ export interface RecordingDto {
   id: string;
   channelId: number;
   channelName?: string | null;
+  /** The programme's own times. */
   start: string;
   end: string;
+  /** What is really captured, including any padding. Older gateways leave these out. */
+  recordStart?: string | null;
+  recordEnd?: string | null;
   status: RecordingStatus | string;
   title?: string | null;
   subTitle?: string | null;
   description?: string | null;
   playable: boolean;
+  /** Only on the answer to a create call. */
+  notice?: "starts_late" | "padding_shortened" | (string & {}) | null;
 }
 
 export interface RecordingsResponse {
@@ -389,6 +395,9 @@ export interface ScheduleRecordingInput {
   start?: string | null;
   end?: string | null;
   title?: string | null;
+  /** 0 to 60. Send these only to a gateway that advertises `dvr.padding`. */
+  padStartMinutes?: number;
+  padEndMinutes?: number;
 }
 
 /** The gateway accepts either `date` or `from` (with optional `days`), never both. */

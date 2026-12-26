@@ -18,6 +18,7 @@ import {
   issueHlsStream,
   playRecording,
   removeFollow,
+  stopRecording,
 } from "../api/gatewayClient";
 
 const mocks = vi.hoisted(() => ({
@@ -223,6 +224,24 @@ describe("gatewayClient", () => {
     const [url, init] = fetchSpy.mock.calls[0] ?? [];
     expect(url).toBe(`${baseUrl}/api/v1/recordings/main%3A7%2Fa`);
     expect(init?.method).toBe("DELETE");
+  });
+
+  it("posts to the stop route and reports a recording that is not running", async () => {
+    const stopped = { id: "main:7/a", status: "stopped" };
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(stopped))
+      .mockResolvedValueOnce(jsonResponse({ code: "recording_not_active" }, 409));
+
+    await expect(stopRecording(baseUrl, "main:7/a")).resolves.toEqual(stopped);
+    const [url, init] = fetchSpy.mock.calls[0] ?? [];
+    expect(url).toBe(`${baseUrl}/api/v1/recordings/main%3A7%2Fa/stop`);
+    expect(init?.method).toBe("POST");
+
+    await expect(stopRecording(baseUrl, "main:7/a")).rejects.toMatchObject({
+      status: 409,
+      code: "recording_not_active",
+    });
   });
 
   it("requests a playback variant only when one is given", async () => {

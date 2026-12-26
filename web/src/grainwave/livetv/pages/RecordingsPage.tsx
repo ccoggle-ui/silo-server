@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Square,
   Trash2,
   Video,
 } from "lucide-react";
@@ -37,10 +38,12 @@ import {
   useLiveTvChannels,
   useLiveTvRecordings,
   useScheduleLiveTvRecording,
+  useStopLiveTvRecording,
 } from "../api/queries";
+import { GatewayProblemError } from "../api/gatewayClient";
 import type { ChannelDto, RecordingDto } from "../api/types";
 import { ChannelLogo } from "../components/ChannelLogo";
-import { describeRecordingError } from "../player/recordingPlayback";
+import { describeRecordingError, describeRecordingNotice } from "../player/recordingPlayback";
 import { useReturnFocus } from "../components/useReturnFocus";
 
 const RECORDING_LIMIT = 50;
@@ -51,6 +54,8 @@ const DEFAULT_RECORDING_MS = 60 * 60_000;
 const MAX_CHANNEL_MATCHES = 50;
 /** Shorter recordings show their exact length, such as "1m 25s". */
 const EXACT_DURATION_MS = 5 * 60_000;
+/** Smaller differences between the recorded and the programme's own times are not worth a note. */
+const RECORD_WINDOW_TOLERANCE_MS = 60_000;
 
 type StatusFilter = "all" | "ready" | "recording" | "scheduled" | "failed";
 
@@ -128,6 +133,24 @@ function formatWindow(recording: RecordingDto): string | null {
   return `${DATE_FORMATTER.format(start)}, ${range} (${formatDuration(end - start)})`;
 }
 
+/** What an upcoming or running recording really covers, when that is not the programme's own time. */
+function formatRecordWindow(recording: RecordingDto): string | null {
+  if (recording.status !== "scheduled" && recording.status !== "in_progress") {
+    return null;
+  }
+  const start = Date.parse(recording.recordStart ?? recording.start);
+  const end = Date.parse(recording.recordEnd ?? recording.end);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    return null;
+  }
+  const isDifferent =
+    Math.abs(start - Date.parse(recording.start)) > RECORD_WINDOW_TOLERANCE_MS ||
+    Math.abs(end - Date.parse(recording.end)) > RECORD_WINDOW_TOLERANCE_MS;
+  return isDifferent
+    ? `Records ${TIME_FORMATTER.format(start)} - ${TIME_FORMATTER.format(end)}`
+    : null;
+}
+
 /** Formats a time for `<input type="datetime-local">`, which takes local time without a zone. */
 function toLocalInputValue(ms: number): string {
   const date = new Date(ms);
@@ -140,8 +163,8 @@ function showErrorToast(message: string): void {
   toast.error(message);
 }
 
-function showSuccessToast(message: string): void {
-  toast.success(message);
+function showSuccessToast(message: string, description?: string | null): void {
+  toast.success(message, { description });
 }
 
 function RecordingStatusBadge({ status }: { status: string }) {
@@ -191,25 +214,57 @@ interface RecordingCardProps {
   baseUrl: string | null;
   recording: RecordingDto;
   channel: ChannelDto | undefined;
+  /** The gateway can end a recording early and keep it (`dvr.stop`). */
+  hasDvrStop: boolean;
 }
 
-function RecordingCard({ baseUrl, recording, channel }: RecordingCardProps) {
+type RecordingAction = "stop" | "delete";
+
+function RecordingCard({ baseUrl, recording, channel, hasDvrStop }: RecordingCardProps) {
   const deleteRecording = useDeleteLiveTvRecording(baseUrl);
-  // "cancelled" differs from "idle" only by returning focus to the Delete button.
-  const [confirmState, setConfirmState] = useState<"idle" | "confirming" | "cancelled">("idle");
+  const stopRecording = useStopLiveTvRecording(baseUrl);
+  const [confirming, setConfirming] = useState<RecordingAction | null>(null);
+  /** The button that takes the focus when a confirmation closes. */
+  const [focusAfter, setFocusAfter] = useState<RecordingAction | null>(null);
 
   const channelName =
     channel?.name ?? (recording.channelName?.trim() || `Channel ${recording.channelId}`);
   const title = recording.title?.trim() || channelName;
   const windowLabel = formatWindow(recording);
+  const recordWindowLabel = formatRecordWindow(recording);
+  const isInProgress = recording.status === "in_progress";
+  const canStop = hasDvrStop && isInProgress;
+  // Deleting a running recording also removes what it has captured so far.
+  const deleteLabel = isInProgress ? "Cancel and delete" : "Delete";
   // The row stays until the refetched list drops it, so keep it locked after a success.
   const isDeleting = deleteRecording.isPending || deleteRecording.isSuccess;
+  const isStopping = stopRecording.isPending;
+
+  const closeConfirm = (focus: RecordingAction) => {
+    setConfirming(null);
+    setFocusAfter(focus);
+  };
+
+  const handleStop = () => {
+    stopRecording.mutate(recording.id, {
+      onSuccess: () => {
+        closeConfirm("delete");
+        showSuccessToast("Stopped. What was recorded is kept.");
+      },
+      onError: (error) => {
+        // After a 409 the refetched list no longer has a Stop button to focus.
+        const isOver = error instanceof GatewayProblemError && error.status === 409;
+        closeConfirm(isOver ? "delete" : "stop");
+        showErrorToast(describeRecordingError(error));
+      },
+    });
+  };
 
   const handleDelete = () => {
     deleteRecording.mutate(recording.id, {
       onSuccess: () => showSuccessToast(`Deleted ${title}`),
       onError: (error) => {
-        setConfirmState("cancelled");
+        closeConfirm("delete");
         showErrorToast(describeRecordingError(error));
       },
     });
@@ -235,6 +290,7 @@ function RecordingCard({ baseUrl, recording, channel }: RecordingCardProps) {
                 {windowLabel}
               </span>
             ) : null}
+            {recordWindowLabel ? <span className="tabular-nums">{recordWindowLabel}</span> : null}
           </p>
           {recording.description ? (
             <p className="text-muted-foreground line-clamp-2 max-w-3xl text-xs leading-relaxed">
@@ -244,8 +300,34 @@ function RecordingCard({ baseUrl, recording, channel }: RecordingCardProps) {
         </div>
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-        {confirmState === "confirming" || isDeleting ? (
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:max-w-1/2">
+        {isStopping || (confirming === "stop" && canStop) ? (
+          <div
+            role="group"
+            aria-label={`Confirm stopping ${title}`}
+            className="flex flex-wrap items-center justify-end gap-2"
+          >
+            <span className="text-foreground text-xs font-medium">Confirm stop?</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              autoFocus
+              disabled={isStopping}
+              onClick={() => closeConfirm("stop")}
+            >
+              Continue recording
+            </Button>
+            <Button type="button" size="sm" disabled={isStopping} onClick={handleStop}>
+              {isStopping ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Square className="size-3.5 fill-current" aria-hidden="true" />
+              )}
+              {isStopping ? "Stopping..." : "Stop and keep"}
+            </Button>
+          </div>
+        ) : confirming === "delete" || isDeleting ? (
           <div
             role="group"
             aria-label={`Confirm deleting ${title}`}
@@ -258,9 +340,9 @@ function RecordingCard({ baseUrl, recording, channel }: RecordingCardProps) {
               variant="outline"
               autoFocus
               disabled={isDeleting}
-              onClick={() => setConfirmState("cancelled")}
+              onClick={() => closeConfirm("delete")}
             >
-              Cancel
+              {isInProgress ? "Continue recording" : "Cancel"}
             </Button>
             <Button
               type="button"
@@ -290,17 +372,30 @@ function RecordingCard({ baseUrl, recording, channel }: RecordingCardProps) {
                 </Link>
               </Button>
             ) : null}
+            {canStop ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                autoFocus={focusAfter === "stop"}
+                aria-label={`Stop and keep ${title}`}
+                onClick={() => setConfirming("stop")}
+              >
+                <Square className="size-3.5 fill-current" aria-hidden="true" />
+                Stop and keep
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              autoFocus={confirmState === "cancelled"}
-              aria-label={`Delete ${title}`}
-              onClick={() => setConfirmState("confirming")}
+              autoFocus={focusAfter === "delete"}
+              aria-label={`${deleteLabel} ${title}`}
+              onClick={() => setConfirming("delete")}
               className="text-muted-foreground hover:text-destructive-label"
             >
               <Trash2 className="size-3.5" aria-hidden="true" />
-              Delete
+              {deleteLabel}
             </Button>
           </>
         )}
@@ -534,8 +629,11 @@ function ScheduleRecordingForm({ baseUrl, onClose }: ScheduleRecordingFormProps)
         title: title.trim() || null,
       },
       {
-        onSuccess: () => {
-          showSuccessToast(`Recording scheduled for ${title.trim() || channel.name}`);
+        onSuccess: (recording) => {
+          showSuccessToast(
+            `Recording scheduled for ${title.trim() || channel.name}`,
+            describeRecordingNotice(recording),
+          );
           onClose();
         },
         onError: (cause) => setError(describeRecordingError(cause)),
@@ -619,7 +717,8 @@ function ScheduleRecordingForm({ baseUrl, onClose }: ScheduleRecordingFormProps)
 
 export function RecordingsPage() {
   const returnFocus = useReturnFocus();
-  const { baseUrl } = useLiveTvAccess();
+  const { baseUrl, me } = useLiveTvAccess();
+  const hasDvrStop = Boolean(me?.features?.includes("dvr.stop"));
   const recordingsQuery = useLiveTvRecordings(baseUrl);
   const channelsQuery = useLiveTvChannels(baseUrl);
 
@@ -770,6 +869,7 @@ export function RecordingsPage() {
                   baseUrl={baseUrl}
                   recording={recording}
                   channel={channelById.get(recording.channelId)}
+                  hasDvrStop={hasDvrStop}
                 />
               ))}
             </ul>

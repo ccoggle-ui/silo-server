@@ -31,6 +31,7 @@ import {
   saveFavorites,
   scheduleRecording,
   searchLiveTv,
+  stopRecording,
 } from "./gatewayClient";
 import { getLiveTvAccessBlockReason, type LiveTvAccessBlockReason } from "./profileAccess";
 import type {
@@ -40,6 +41,7 @@ import type {
   FollowsResponse,
   GuideChunkParams,
   MeResponse,
+  RecordingsResponse,
   RemindersResponse,
   ScheduleRecordingInput,
   SportsCalendarParams,
@@ -428,6 +430,39 @@ export function useDeleteLiveTvRecording(baseUrl: string | null) {
       return deleteRecording(baseUrl, recordingId);
     },
     // Also refetch on failure: a 404 means the cached list is out of date.
+    onSettled: () => {
+      if (baseUrl) {
+        void queryClient.invalidateQueries({ queryKey: liveTvKeys.recordings(baseUrl) });
+      }
+    },
+  });
+}
+
+export function useStopLiveTvRecording(baseUrl: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (recordingId: string) => {
+      if (!baseUrl) {
+        throw new Error("Live TV gateway URL is required.");
+      }
+      return stopRecording(baseUrl, recordingId);
+    },
+    // Show the stopped recording at once, so the list does not offer to stop it again.
+    onSuccess: (stopped) => {
+      if (baseUrl) {
+        queryClient.setQueryData<RecordingsResponse>(liveTvKeys.recordings(baseUrl), (current) =>
+          current
+            ? {
+                ...current,
+                recordings: current.recordings.map((item) =>
+                  item.id === stopped.id ? stopped : item,
+                ),
+              }
+            : current,
+        );
+      }
+    },
+    // Also refetch on failure: a 404 or 409 means the cached list is out of date.
     onSettled: () => {
       if (baseUrl) {
         void queryClient.invalidateQueries({ queryKey: liveTvKeys.recordings(baseUrl) });

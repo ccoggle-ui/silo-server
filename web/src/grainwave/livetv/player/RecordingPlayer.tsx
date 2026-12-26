@@ -390,8 +390,10 @@ class RecordingPlaybackEngine {
   }
 
   private scheduledDuration(): number {
-    const start = Date.parse(this.recording.start);
-    const end = Math.min(Date.parse(this.recording.end), Date.now());
+    // The media covers what was recorded, which can be longer than the programme.
+    const { start: programmeStart, end: programmeEnd, recordStart, recordEnd } = this.recording;
+    const start = Date.parse(recordStart ?? programmeStart);
+    const end = Math.min(Date.parse(recordEnd ?? programmeEnd), Date.now());
     return end > start ? (end - start) / 1_000 : 0;
   }
 

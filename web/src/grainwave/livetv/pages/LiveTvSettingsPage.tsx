@@ -33,6 +33,7 @@ import {
 import { GatewayProblemError } from "../api/gatewayClient";
 import { liveTvKeys, useLiveTvAccess } from "../api/queries";
 import { GuidePreferencesSection } from "../components/GuidePreferencesSection";
+import { RecordingPreferencesSection } from "../components/RecordingPreferencesSection";
 import {
   getPreferredVariant,
   setPreferredVariant,
@@ -94,6 +95,8 @@ const FEATURE_LABELS: Record<string, string> = {
   "sports.teamChannels": "Team channels",
   "sports.teams": "Followed teams",
   dvr: "Recordings",
+  "dvr.padding": "Extra recording time",
+  "dvr.stop": "Stop and keep recordings",
   dvr_aac: "Recording audio conversion",
 };
 
@@ -471,7 +474,10 @@ export function LiveTvSettingsPage() {
       {/* Section 3: Channels & Guide */}
       <GuidePreferencesSection baseUrl={allowed ? baseUrl : null} />
 
-      {/* Section 4: Account & Capabilities */}
+      {/* Section 4: Recordings */}
+      {me?.features?.includes("dvr.padding") ? <RecordingPreferencesSection /> : null}
+
+      {/* Section 5: Account & Capabilities */}
       {me ? (
         <section
           aria-labelledby="livetv-account-heading"

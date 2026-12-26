@@ -560,6 +560,15 @@ export function deleteRecording(baseUrl: string, recordingId: string): Promise<v
   );
 }
 
+/** Ends a running recording and keeps what was captured. */
+export function stopRecording(baseUrl: string, recordingId: string): Promise<RecordingDto> {
+  return executeGatewayRequest<RecordingDto>(
+    baseUrl,
+    `/api/v1/recordings/${encodeURIComponent(recordingId)}/stop`,
+    { method: "POST" },
+  );
+}
+
 export function playRecording(
   baseUrl: string,
   recordingId: string,
